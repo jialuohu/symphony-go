@@ -1,0 +1,132 @@
+# Symphony Go
+
+Standalone Go implementation of the OpenAI Symphony service specification.
+
+Symphony Go is a long-running orchestrator that reads Linear issues, creates one workspace per
+issue, and launches Codex app-server sessions to work on those issues. Linear remains the task
+graph and dashboard. This project provides the scheduler, workspace/runtime isolation, status API,
+and Codex/Linear glue.
+
+## Status
+
+This is an early V1 implementation intended for local pilot use in trusted repositories. It follows
+the upstream Symphony SPEC core and includes the optional HTTP status surface, `linear_graphql`
+client-side tool, and SSH worker pool.
+
+## Requirements
+
+- Go 1.26+
+- `codex` CLI with `codex app-server`
+- Linear personal API key for live runs
+- Git and Bash for workspace hooks
+- OpenSSH for SSH workers
+- Docker only for optional disposable SSH-worker integration tests
+
+## Build
+
+```bash
+go test ./...
+go test -race ./...
+go vet ./...
+go build ./cmd/symphony
+```
+
+## Run
+
+```bash
+export LINEAR_API_KEY="<your-linear-api-key>"
+go run ./cmd/symphony --port 4000 ./WORKFLOW.md
+```
+
+The dashboard and JSON API bind to loopback:
+
+- `http://127.0.0.1:4000/`
+- `http://127.0.0.1:4000/api/v1/state`
+- `http://127.0.0.1:4000/api/v1/<issue_identifier>`
+- `http://127.0.0.1:4000/api/v1/refresh`
+
+## Safety Posture
+
+Default worker posture is high-trust inside the per-issue workspace:
+
+- Codex approval policy defaults to `never`.
+- Thread sandbox defaults to `workspace-write`.
+- Turn sandbox policy defaults to workspace-write with network access.
+- Unexpected approval, MCP elicitation, or user-input requests do not stall indefinitely.
+
+Do not point Symphony Go at broad Linear project scopes until the workflow labels and acceptance
+criteria are tested on one low-risk issue.
+
+## Linear Mapping
+
+- Linear workspace = organization/account.
+- Linear team = stable ownership area.
+- Linear project = multi-issue outcome.
+- Linear issue = one executable Symphony worker task.
+- Required labels such as `codex-ready` and `symphony` determine what the daemon may run.
+
+## Local Smoke Tracker
+
+For tests and disposable local smoke runs, set `tracker.kind: memory` and define explicit issues in
+workflow front matter. Linear remains the default and intended production tracker.
+
+```yaml
+tracker:
+  kind: memory
+  required_labels: [codex-ready, symphony]
+  active_states: [Ready]
+  issues:
+    - id: issue-1
+      identifier: MEM-1
+      title: Local smoke issue
+      state: Ready
+      labels: [codex-ready, symphony]
+```
+
+## Handoff
+
+Worker changes stay inside the issue workspace until they are explicitly reviewed. Use
+`symphony handoff` to generate a patch or copy selected files back to the target repo:
+
+```bash
+go run ./cmd/symphony handoff \
+  --workspace $HOME/symphony-workspaces/<issue-key> \
+  --target $HOME/codes/symphony-go \
+  --include docs/operations.md \
+  --patch /tmp/<issue-key>.patch
+```
+
+Add `--apply` to copy the selected files into the target repo after review. `--apply` requires
+`--include` or explicit `--all`; this prevents stale worker workspaces from overwriting unrelated
+target files.
+
+## SSH Workers
+
+Add SSH hosts in `WORKFLOW.md`:
+
+```yaml
+worker:
+  ssh_hosts:
+    - root@127.0.0.1:2200
+  max_concurrent_agents_per_host: 1
+```
+
+When SSH workers are configured, `workspace.root` is interpreted on the remote host. If all SSH
+hosts are saturated, dispatch waits; Symphony Go does not silently fall back to local execution.
+
+## Secrets
+
+Use environment variables or local secret files outside the repo. Do not commit Linear or GitHub
+tokens.
+
+Suggested local file:
+
+```bash
+$HOME/.config/symphony/env
+```
+
+with:
+
+```bash
+export LINEAR_API_KEY="<your-linear-api-key>"
+```

@@ -1,0 +1,61 @@
+# Operations
+
+## Pilot run
+
+Use the first local run for exactly one low-risk Linear issue before widening the scope.
+
+1. Choose one issue with clear acceptance criteria and a verification command.
+2. Add only the labels and active state configured in `WORKFLOW.md`, such as `codex-ready`,
+   `symphony`, and `Todo`.
+3. Confirm `agent.max_concurrent_agents` is `1` and the workspace hooks copy only this repo.
+4. Start the local worker from the repository root:
+
+   ```bash
+   export LINEAR_API_KEY="<your-linear-api-key>"
+   go run ./cmd/symphony --port 4000 ./WORKFLOW.md
+   ```
+
+5. Check the loopback dashboard at `http://127.0.0.1:4000/` and the JSON state at
+   `http://127.0.0.1:4000/api/v1/state` while the issue runs.
+6. Stop after that issue reports its change summary and verification result.
+
+## Handoff
+
+After a worker finishes, review the isolated workspace before copying anything back. Generate a
+patch for specific files first:
+
+```bash
+go run ./cmd/symphony handoff \
+  --workspace $HOME/symphony-workspaces/<issue-key> \
+  --target $HOME/codes/symphony-go \
+  --include docs/operations.md \
+  --patch /tmp/<issue-key>.patch
+```
+
+Apply only reviewed files:
+
+```bash
+go run ./cmd/symphony handoff \
+  --workspace $HOME/symphony-workspaces/<issue-key> \
+  --target $HOME/codes/symphony-go \
+  --include docs/operations.md \
+  --apply
+```
+
+Use repeatable `--include` patterns for additional files. Use `--all` only after checking that the
+workspace is not stale.
+
+## Live Tests
+
+Live Linear tests should be skipped unless `LINEAR_API_KEY` is present. Use isolated projects and
+issues and keep cleanup explicit.
+
+SSH worker tests can use Docker-based disposable workers or real hosts through
+`SYMPHONY_LIVE_SSH_WORKER_HOSTS`.
+
+## Known V1 Limits
+
+- Retry/session state is in memory and reconstructed only from tracker/filesystem state after restart.
+- Tracker writes are left to Codex through `linear_graphql` and workflow prompts.
+- The dashboard is intentionally minimal and observability-only.
+- Handoff is explicit and local; PR creation is still a future step.
