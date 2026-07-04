@@ -19,6 +19,19 @@ Use the first local run for exactly one low-risk Linear issue before widening th
    `http://127.0.0.1:4000/api/v1/state` while the issue runs.
 6. Stop after that issue reports its change summary and verification result.
 
+## Linear Board Verification
+
+Before a Symphony pilot, verify the Linear control-plane view without creating or editing Linear
+objects:
+
+1. Open the Linear workspace `example-linear-workspace` and team `ABC`.
+2. Confirm the project slug is still `replace-with-linear-project-slug`.
+3. Confirm the project view renders as a Board.
+4. Confirm board columns are grouped by Status.
+5. Confirm board rows use No grouping.
+6. Confirm completed issues are set to All.
+7. Confirm empty columns are visible.
+
 ## Handoff
 
 After a worker finishes, review the isolated workspace before copying anything back. Generate a
