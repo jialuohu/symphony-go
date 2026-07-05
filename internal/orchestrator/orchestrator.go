@@ -55,14 +55,15 @@ type Orchestrator struct {
 }
 
 type runningRun struct {
-	issue     domain.Issue
-	workspace workspace.Workspace
-	cancel    context.CancelFunc
-	startedAt time.Time
-	sessionID string
-	threadID  string
-	turnID    string
-	turnCount int
+	issue      domain.Issue
+	workspace  workspace.Workspace
+	cancel     context.CancelFunc
+	startedAt  time.Time
+	finalizing bool
+	sessionID  string
+	threadID   string
+	turnID     string
+	turnCount  int
 }
 
 type Option func(*Orchestrator)
@@ -150,7 +151,7 @@ func (o *Orchestrator) dispatchDueRetries(ctx context.Context) error {
 		if state, ok := states[retry.IssueID]; ok {
 			issue.State = state
 		}
-		if o.isTerminal(issue.State) {
+		if !o.isActive(issue.State) {
 			o.mu.Lock()
 			delete(o.retrying, retry.IssueID)
 			delete(o.retryIssues, retry.IssueID)
@@ -190,6 +191,20 @@ func (o *Orchestrator) Reconcile(ctx context.Context) error {
 		return err
 	}
 	for _, issue := range states {
+		if o.isTerminal(issue.State) {
+			o.mu.Lock()
+			run, ok := o.running[issue.ID]
+			if ok {
+				run.cancel()
+				delete(o.running, issue.ID)
+				delete(o.claimed, issue.ID)
+			}
+			o.mu.Unlock()
+			if ok {
+				_ = o.workspace.Cleanup(run.workspace)
+			}
+			continue
+		}
 		if o.isActive(issue.State) {
 			o.mu.Lock()
 			if run, ok := o.running[issue.ID]; ok {
@@ -202,14 +217,17 @@ func (o *Orchestrator) Reconcile(ctx context.Context) error {
 		o.mu.Lock()
 		run, ok := o.running[issue.ID]
 		if ok {
+			if run.finalizing {
+				run.issue.State = issue.State
+				o.running[issue.ID] = run
+				o.mu.Unlock()
+				continue
+			}
 			run.cancel()
 			delete(o.running, issue.ID)
 			delete(o.claimed, issue.ID)
 		}
 		o.mu.Unlock()
-		if ok && o.isTerminal(issue.State) {
-			_ = o.workspace.Cleanup(run.workspace)
-		}
 	}
 	return nil
 }
@@ -301,13 +319,19 @@ func (o *Orchestrator) runWorker(ctx context.Context, issue domain.Issue, ws wor
 	_ = o.workspace.AfterRun(ws)
 	final := o.isFinalAttempt(attempt)
 	if err == nil && final && o.publisher != nil {
+		if !o.markFinalizing(issue.ID, result) {
+			return
+		}
 		if publishErr := o.publisher.Publish(ctx, issue, ws, result); publishErr != nil {
 			err = fmt.Errorf("handoff_failed: %w", publishErr)
 		}
 	}
 	o.mu.Lock()
 	defer o.mu.Unlock()
-	run := o.running[issue.ID]
+	run, ok := o.running[issue.ID]
+	if !ok {
+		return
+	}
 	run.sessionID = result.SessionID
 	run.threadID = result.ThreadID
 	run.turnID = result.TurnID
@@ -340,6 +364,22 @@ func (o *Orchestrator) runWorker(ctx context.Context, issue domain.Issue, ws wor
 		Error:      "continuation",
 	}
 	o.retryIssues[issue.ID] = issue
+}
+
+func (o *Orchestrator) markFinalizing(issueID string, result RunResult) bool {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	run, ok := o.running[issueID]
+	if !ok {
+		return false
+	}
+	run.finalizing = true
+	run.sessionID = result.SessionID
+	run.threadID = result.ThreadID
+	run.turnID = result.TurnID
+	run.turnCount = result.TurnCount
+	o.running[issueID] = run
+	return true
 }
 
 func (o *Orchestrator) isFinalAttempt(attempt int) bool {

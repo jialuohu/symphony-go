@@ -170,6 +170,53 @@ func TestWorkerHandoffFailureSchedulesRetry(t *testing.T) {
 	}
 }
 
+func TestReconcileDoesNotCancelFinalizingHandoffInReview(t *testing.T) {
+	tracker := &fakeTracker{candidates: []domain.Issue{{ID: "1", Identifier: "ABC-1", State: "Todo"}}}
+	runner := &recordingRunner{}
+	publisher := newBlockingPublisher()
+	orch := newTestOrchestratorWithPublisher(t, tracker, runner, config.AgentConfig{MaxConcurrentAgents: 1, MaxTurns: 1, MaxRetryBackoff: time.Minute}, publisher)
+
+	if err := orch.Tick(context.Background()); err != nil {
+		t.Fatalf("Tick returned error: %v", err)
+	}
+	publisher.waitStarted(t)
+	tracker.states = []domain.Issue{{ID: "1", Identifier: "ABC-1", State: "In Review"}}
+
+	if err := orch.Reconcile(context.Background()); err != nil {
+		t.Fatalf("Reconcile returned error: %v", err)
+	}
+	select {
+	case <-publisher.canceled:
+		t.Fatal("publisher context was canceled while finalizing handoff")
+	default:
+	}
+	snap := orch.Snapshot()
+	if len(snap.Running) != 1 || snap.Running[0].State != "In Review" {
+		t.Fatalf("expected finalizing run to remain running in review, got %#v", snap.Running)
+	}
+
+	publisher.release()
+	publisher.waitDone(t)
+	waitForNoRetry(t, orch, "1")
+}
+
+func TestReconciledAwayWorkerExitDoesNotScheduleRetry(t *testing.T) {
+	tracker := &fakeTracker{candidates: []domain.Issue{{ID: "1", Identifier: "ABC-1", State: "Todo"}}}
+	runner := &blockingRunner{started: make(chan struct{}), released: make(chan struct{})}
+	orch := newTestOrchestrator(t, tracker, runner, 1)
+
+	if err := orch.Tick(context.Background()); err != nil {
+		t.Fatalf("Tick returned error: %v", err)
+	}
+	<-runner.started
+	tracker.states = []domain.Issue{{ID: "1", Identifier: "ABC-1", State: "Done"}}
+	if err := orch.Reconcile(context.Background()); err != nil {
+		t.Fatalf("Reconcile returned error: %v", err)
+	}
+	<-runner.released
+	waitForNoRetry(t, orch, "1")
+}
+
 func TestTickDispatchesDueRetryWithStoredAttempt(t *testing.T) {
 	tracker := &fakeTracker{states: []domain.Issue{{ID: "1", Identifier: "ABC-1", State: "Todo"}}}
 	runner := &recordingRunner{}
@@ -222,6 +269,26 @@ func TestTickLeavesDueRetryQueuedWhenPerStateLimitIsFull(t *testing.T) {
 	snap := orch.Snapshot()
 	if len(snap.Retrying) != 1 || snap.Retrying[0].IssueID != "2" {
 		t.Fatalf("expected retry to stay queued, got %#v", snap.Retrying)
+	}
+}
+
+func TestTickClearsDueRetryWhenIssueMovedToNonActiveState(t *testing.T) {
+	tracker := &fakeTracker{states: []domain.Issue{{ID: "1", Identifier: "ABC-1", State: "In Review"}}}
+	runner := &recordingRunner{}
+	orch := newTestOrchestrator(t, tracker, runner, 1)
+	orch.mu.Lock()
+	orch.retrying["1"] = domain.RetryEntry{IssueID: "1", Identifier: "ABC-1", Attempt: 1, DueAt: time.Now().Add(-time.Second)}
+	orch.retryIssues["1"] = domain.Issue{ID: "1", Identifier: "ABC-1", State: "Todo"}
+	orch.mu.Unlock()
+
+	if err := orch.Tick(context.Background()); err != nil {
+		t.Fatalf("Tick returned error: %v", err)
+	}
+	if got := runner.identifiers(); len(got) != 0 {
+		t.Fatalf("expected non-active retry not to run, got %v", got)
+	}
+	if snap := orch.Snapshot(); len(snap.Retrying) != 0 {
+		t.Fatalf("expected non-active retry to be removed, got %#v", snap.Retrying)
 	}
 }
 
@@ -410,6 +477,56 @@ func (p *fakePublisher) waitFor(n int) {
 	}
 }
 
+type blockingPublisher struct {
+	started  chan struct{}
+	released chan struct{}
+	done     chan struct{}
+	canceled chan struct{}
+}
+
+func newBlockingPublisher() *blockingPublisher {
+	return &blockingPublisher{
+		started:  make(chan struct{}),
+		released: make(chan struct{}),
+		done:     make(chan struct{}),
+		canceled: make(chan struct{}),
+	}
+}
+
+func (p *blockingPublisher) Publish(ctx context.Context, issue domain.Issue, ws workspace.Workspace, result RunResult) error {
+	close(p.started)
+	defer close(p.done)
+	select {
+	case <-ctx.Done():
+		close(p.canceled)
+		return ctx.Err()
+	case <-p.released:
+		return nil
+	}
+}
+
+func (p *blockingPublisher) waitStarted(t *testing.T) {
+	t.Helper()
+	select {
+	case <-p.started:
+	case <-time.After(time.Second):
+		t.Fatal("publisher did not start")
+	}
+}
+
+func (p *blockingPublisher) release() {
+	close(p.released)
+}
+
+func (p *blockingPublisher) waitDone(t *testing.T) {
+	t.Helper()
+	select {
+	case <-p.done:
+	case <-time.After(time.Second):
+		t.Fatal("publisher did not finish")
+	}
+}
+
 func (r *recordingRunner) Run(ctx context.Context, issue domain.Issue, ws workspace.Workspace, attempt int) (RunResult, error) {
 	r.mu.Lock()
 	r.seen = append(r.seen, issue.Identifier)
@@ -485,4 +602,24 @@ func waitForRetry(t *testing.T, orch *Orchestrator, issueID string) {
 		time.Sleep(10 * time.Millisecond)
 	}
 	t.Fatalf("timed out waiting for retry")
+}
+
+func waitForNoRetry(t *testing.T, orch *Orchestrator, issueID string) {
+	t.Helper()
+	deadline := time.Now().Add(time.Second)
+	for time.Now().Before(deadline) {
+		snap := orch.Snapshot()
+		found := false
+		for _, retry := range snap.Retrying {
+			if retry.IssueID == issueID {
+				found = true
+				break
+			}
+		}
+		if !found {
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Fatalf("retry for issue %s remained queued", issueID)
 }
