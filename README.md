@@ -118,6 +118,16 @@ Defaults:
 The plist references the env file path and does not embed secrets. Use `symphony service stop` to
 stop the daemon and `symphony service uninstall` to remove the LaunchAgent.
 
+### Three-Issue Always-On Batch
+
+For the pilot operator path, create three independent, low-risk Linear issues with the configured
+ready labels, one verification command each, and non-overlapping file scope. Review each issue
+payload before live creation, then let the always-on LaunchAgent drain the queue from the active
+Linear state. With a two-worker cap, two issues should run immediately while the third waits for
+capacity. Monitor the loopback dashboard or `/api/v1/state`, stop on blockers or unexpected worker
+requests, and close out each issue through reviewed `symphony handoff` output plus its verification
+command before moving Linear state.
+
 ## Safety Posture
 
 Default worker posture is high-trust inside the per-issue workspace:

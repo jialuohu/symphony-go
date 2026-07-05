@@ -56,10 +56,21 @@ Before declaring V1 ready, confirm:
 - CLI-created batch orchestration has evidence for the full loop before it is used for a larger
   Linear batch: reviewed issue payloads, live issue keys, daemon pickup, worker isolation, scoped
   handoff, final verification, and clean terminal scheduler state.
-- Codex MCP adapter has local install, tool-list evidence, and live closeout evidence before it
+- Codex MCP adapter has fresh-thread tool-list evidence and live closeout evidence before it
   replaces CLI commands in a live pilot.
 - Operational limits are explicit: one daemon per Linear scope/logs root, observability-only
   dashboard, and per-host SSH validation before remote worker pools.
+
+## Symphony MCP Readiness Criteria
+
+- Fresh-thread visibility: after install or setup changes, a new Codex thread can list
+  `symphony_create_issue`, `symphony_create_issue_batch`, `symphony_state`, `symphony_refresh`,
+  `symphony_handoff_summary`, `symphony_add_linear_comment`, and `symphony_move_linear_issue`.
+- Closeout-tool readiness: both closeout tools have dry-run evidence, live calls require
+  `dry_run: false` and `confirm: true`, and read-only Linear evidence confirms the final comment
+  or state change.
+- Worker boundary: issue creation and closeout tools remain planner/operator tools; workers report
+  evidence and blockers instead of creating follow-up Linear mutations from issue workspaces.
 
 ## V1 Limits
 
@@ -131,6 +142,23 @@ Before declaring V1 ready, confirm:
     to `Done` succeeded with `dry_run: false` and `confirm: true`.
   - A read-only Linear GraphQL query confirmed `ABC-28` state `Done` and the MCP-posted evidence
     comment.
+
+### Three-Issue Always-On Batch And MCP Visibility
+
+- Issues:
+  - `ABC-29` (`docs/operations.md`)
+  - `ABC-30` (`docs/readiness.md`)
+  - `ABC-31` (`README.md`)
+- Evidence:
+  - Installed `symphony mcp` `tools/list` returned all seven Symphony tools, including
+    `symphony_add_linear_comment` and `symphony_move_linear_issue`.
+  - The active Codex thread still exposed the older five-tool namespace; exact tool discovery for
+    the closeout tools returned no results, so closeout used the installed MCP server fallback.
+  - Fresh-thread verification could not be completed from this runtime because the app exposed a
+    `create_thread` schema but returned `No handler registered for tool: create_thread`.
+  - The always-on LaunchAgent picked up the three reviewed `Todo` issues, ran two workers first, then
+    started the third when capacity opened.
+  - Final daemon state returned `counts.running == 0` and `counts.retrying == 0`.
 
 ### CLI-Created Batch Orchestration Criteria
 

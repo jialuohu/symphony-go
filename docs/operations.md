@@ -175,16 +175,18 @@ starts a new worker attempt when the issue is still active and eligible.
 
 ## Always-On Daemon Checklist
 
-Use the macOS per-user LaunchAgent only after the workflow has zero unexpected runnable issues and
-the local `symphony` binary has been installed.
+Use the macOS per-user LaunchAgent for a live pilot only when the workflow will expose exactly the
+intended runnable Linear issues.
 
-1. Install the current binary:
+1. Preflight the control plane: confirm `WORKFLOW.md` labels and active states match the pilot, and
+   no unexpected issue is runnable.
+2. Install the current binary and confirm port `4000` is not occupied by a non-Symphony process:
 
    ```bash
    make install-local
+   lsof -nP -iTCP:4000 -sTCP:LISTEN
    ```
 
-2. Confirm port `4000` is not occupied by a non-Symphony process.
 3. Install and start the LaunchAgent:
 
    ```bash
@@ -193,9 +195,13 @@ the local `symphony` binary has been installed.
    symphony service status
    ```
 
-4. Verify `http://127.0.0.1:4000/api/v1/state` or `symphony_state` returns daemon state.
-5. Check logs under `~/.local/state/symphony` if launchd reports a failed start.
-6. Stop or remove it when needed:
+4. Verify `http://127.0.0.1:4000/api/v1/state` or `symphony_state` returns the expected running,
+   retrying, issue identifier, phase, and workspace rows.
+5. During the pilot, refresh state after each worker transition and stop if an unexpected issue,
+   stale running row, unexpected retry, approval request, or out-of-scope workspace appears.
+6. Check logs under `~/.local/state/symphony` if launchd reports a failed start or state stops
+   updating.
+7. Stop or remove the LaunchAgent when the live pilot is complete or paused:
 
    ```bash
    symphony service stop
