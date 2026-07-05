@@ -7,7 +7,9 @@ import (
 	"fmt"
 	"net/http"
 	"os"
+	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/jialuohu/symphony-go/internal/agent"
@@ -35,6 +37,8 @@ type App struct {
 	workflowPath string
 	cfg          config.ServiceConfig
 	orchestrator *orchestrator.Orchestrator
+	recoverMu    sync.Mutex
+	recovered    bool
 }
 
 func ParseArgs(args []string) (Options, error) {
@@ -59,6 +63,10 @@ func ParseArgs(args []string) (Options, error) {
 }
 
 func Build(opts Options) (*App, error) {
+	logsRoot := opts.LogsRoot
+	if logsRoot == "" {
+		logsRoot = "./log"
+	}
 	def, err := workflow.Load(opts.WorkflowPath)
 	if err != nil {
 		return nil, err
@@ -94,6 +102,7 @@ func Build(opts Options) (*App, error) {
 			runner: handoff.ExecRunner{},
 		}))
 	}
+	orchOptions = append(orchOptions, orchestrator.WithStateStore(orchestrator.NewFileStateStore(filepath.Join(logsRoot, "orchestrator-state.json"))))
 	orch := orchestrator.New(cfg, trackerClient, workspaceManager, agentRunner, orchOptions...)
 	return &App{workflowPath: opts.WorkflowPath, cfg: cfg, orchestrator: orch}, nil
 }
@@ -115,10 +124,16 @@ func (a *App) Snapshot() orchestrator.Snapshot {
 }
 
 func (a *App) Refresh() error {
+	if err := a.ensureRecovered(context.Background()); err != nil {
+		return err
+	}
 	return a.orchestrator.Tick(context.Background())
 }
 
 func (a *App) Run(ctx context.Context) error {
+	if err := a.ensureRecovered(ctx); err != nil {
+		return err
+	}
 	if a.cfg.Server.Port >= 0 {
 		server := &http.Server{Addr: observability.ListenAddr(a.cfg.Server.Port), Handler: observability.NewHandler(a)}
 		go func() {
@@ -140,6 +155,19 @@ func (a *App) Run(ctx context.Context) error {
 		case <-ticker.C:
 		}
 	}
+}
+
+func (a *App) ensureRecovered(ctx context.Context) error {
+	a.recoverMu.Lock()
+	defer a.recoverMu.Unlock()
+	if a.recovered {
+		return nil
+	}
+	if err := a.orchestrator.Recover(ctx); err != nil {
+		return err
+	}
+	a.recovered = true
+	return nil
 }
 
 func RunMain(args []string) int {

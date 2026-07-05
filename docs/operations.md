@@ -51,6 +51,24 @@ During a parallel Symphony run, keep the loopback dashboard and JSON state open 
 5. Finished, blocked, or cancelled issues disappear from `running` after a refresh, and no stale
    workspace/session row remains for a completed worker.
 
+## Restart/Resume Checklist
+
+Symphony stores scheduler state at `<logs-root>/orchestrator-state.json`; `--logs-root` defaults to
+`./log`. Use the same logs root when restarting a pilot.
+
+1. Before restarting, note the current `/api/v1/state` `running` and `retrying` rows.
+2. Stop and restart Symphony with the same workflow path and `--logs-root`.
+3. Confirm completed issue IDs are not dispatched again even if Linear still reports an active
+   state.
+4. Confirm persisted retries keep their attempt number and due time.
+5. Confirm interrupted active workers are not restored as phantom `running` rows; they are converted
+   into due retries with `recovered_after_restart: previous worker interrupted`.
+6. Confirm interrupted workspaces remain available for evidence unless Linear has moved the issue to
+   a terminal state, in which case cleanup may remove the workspace.
+
+Recovery does not resume an old Codex process or app-server session. It reconciles tracker state and
+starts a new worker attempt when the issue is still active and eligible.
+
 ## Linear Board Verification
 
 Before a Symphony pilot, verify the Linear control-plane view without creating or editing Linear
@@ -164,7 +182,10 @@ SSH worker tests can use Docker-based disposable workers or real hosts through
 
 ## Known V1 Limits
 
-- Retry/session state is in memory and reconstructed only from tracker/filesystem state after restart.
+- Scheduler state is local to one Symphony daemon's logs root; do not run multiple daemons against
+  the same Linear scope as if this were distributed locking.
+- Restart recovery does not resume an in-flight Codex process; interrupted active workers become
+  retry candidates after tracker reconciliation.
 - Tracker writes are typed only for PR handoff comments and review-state transitions; other writes
   are still left to Codex through `linear_graphql` and workflow prompts.
 - The dashboard is intentionally minimal and observability-only.

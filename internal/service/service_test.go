@@ -214,6 +214,9 @@ Work on {{ issue.identifier }} attempt {{ attempt }}.
 	if err := app.Refresh(); err != nil {
 		t.Fatalf("Refresh returned error: %v", err)
 	}
+	if _, err := os.Stat(filepath.Join(dir, "logs", "orchestrator-state.json")); err != nil {
+		t.Fatalf("expected orchestrator state file under logs root: %v", err)
+	}
 
 	smokeFile := filepath.Join(workspaceRoot, "MEM-1", "symphony-smoke.txt")
 	eventually(t, 2*time.Second, func() bool {
@@ -227,6 +230,132 @@ Work on {{ issue.identifier }} attempt {{ attempt }}.
 	if !strings.Contains(string(bodyBytes), "MEM-1") {
 		t.Fatalf("prompt was not passed through fake app-server: %q", string(bodyBytes))
 	}
+}
+
+func TestRefreshReturnsCorruptStateErrorBeforeDispatch(t *testing.T) {
+	dir := t.TempDir()
+	workspaceRoot := filepath.Join(dir, "workspaces")
+	logsRoot := filepath.Join(dir, "logs")
+	if err := os.MkdirAll(logsRoot, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(logsRoot, "orchestrator-state.json"), []byte("{bad json"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	fake := writeServiceFakeAppServer(t)
+	workflowPath := filepath.Join(dir, "WORKFLOW.md")
+	body := fmt.Sprintf(`---
+tracker:
+  kind: memory
+  required_labels:
+    - codex-ready
+    - symphony
+  active_states:
+    - Ready
+  terminal_states:
+    - Done
+  issues:
+    - id: issue-1
+      identifier: MEM-1
+      title: Smoke issue
+      description: Exercise fake app-server.
+      state: Ready
+      labels:
+        - codex-ready
+        - symphony
+workspace:
+  root: %q
+agent:
+  max_concurrent_agents: 1
+codex:
+  command: %q
+  read_timeout_ms: 5000
+  turn_timeout_ms: 5000
+---
+Work on {{ issue.identifier }} attempt {{ attempt }}.
+`, workspaceRoot, "python3 "+shellQuote(fake))
+	if err := os.WriteFile(workflowPath, []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	app, err := Build(Options{WorkflowPath: workflowPath, LogsRoot: logsRoot, Port: -1})
+	if err != nil {
+		t.Fatalf("Build returned error: %v", err)
+	}
+	err = app.Refresh()
+	if err == nil || !strings.Contains(err.Error(), "orchestrator_state_load_failed") {
+		t.Fatalf("expected corrupt state error, got %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(workspaceRoot, "MEM-1", "symphony-smoke.txt")); !os.IsNotExist(err) {
+		t.Fatalf("worker dispatched despite corrupt state, stat error: %v", err)
+	}
+}
+
+func TestRefreshSecondAppRecoversPersistedRetry(t *testing.T) {
+	dir := t.TempDir()
+	workspaceRoot := filepath.Join(dir, "workspaces")
+	logsRoot := filepath.Join(dir, "logs")
+	fake := writeServiceFakeAppServer(t)
+	workflowPath := filepath.Join(dir, "WORKFLOW.md")
+	body := fmt.Sprintf(`---
+tracker:
+  kind: memory
+  required_labels:
+    - codex-ready
+    - symphony
+  active_states:
+    - Ready
+  terminal_states:
+    - Done
+  issues:
+    - id: issue-1
+      identifier: MEM-1
+      title: Restart issue
+      description: Exercise retry recovery.
+      state: Ready
+      labels:
+        - codex-ready
+        - symphony
+workspace:
+  root: %q
+agent:
+  max_concurrent_agents: 1
+  max_turns: 2
+codex:
+  command: %q
+  read_timeout_ms: 5000
+  turn_timeout_ms: 5000
+---
+Work on {{ issue.identifier }} attempt {{ attempt }}.
+`, workspaceRoot, "python3 "+shellQuote(fake))
+	if err := os.WriteFile(workflowPath, []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	first, err := Build(Options{WorkflowPath: workflowPath, LogsRoot: logsRoot, Port: -1})
+	if err != nil {
+		t.Fatalf("first Build returned error: %v", err)
+	}
+	if err := first.Refresh(); err != nil {
+		t.Fatalf("first Refresh returned error: %v", err)
+	}
+	eventually(t, 2*time.Second, func() bool {
+		snapshot := first.Snapshot()
+		return len(snapshot.Retrying) == 1 && snapshot.Retrying[0].Attempt == 1
+	})
+
+	second, err := Build(Options{WorkflowPath: workflowPath, LogsRoot: logsRoot, Port: -1})
+	if err != nil {
+		t.Fatalf("second Build returned error: %v", err)
+	}
+	if err := second.Refresh(); err != nil {
+		t.Fatalf("second Refresh returned error: %v", err)
+	}
+	smokeFile := filepath.Join(workspaceRoot, "MEM-1", "symphony-smoke.txt")
+	eventually(t, 2*time.Second, func() bool {
+		body, err := os.ReadFile(smokeFile)
+		return err == nil && strings.Contains(string(body), "attempt 1")
+	})
 }
 
 func eventually(t *testing.T, timeout time.Duration, check func() bool) {

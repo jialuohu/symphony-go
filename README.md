@@ -45,6 +45,11 @@ The dashboard and JSON API bind to loopback:
 - `http://127.0.0.1:4000/api/v1/<issue_identifier>`
 - `http://127.0.0.1:4000/api/v1/refresh`
 
+Scheduler state is stored at `<logs-root>/orchestrator-state.json`; the default logs root is
+`./log`, and it can be changed with `--logs-root`. On restart, Symphony restores completed issue
+IDs and retry state, then reconciles interrupted running workers against the tracker before
+dispatching again.
+
 ## Safety Posture
 
 Default worker posture is high-trust inside the per-issue workspace:

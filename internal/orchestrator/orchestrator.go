@@ -3,6 +3,7 @@ package orchestrator
 import (
 	"context"
 	"fmt"
+	"path/filepath"
 	"sort"
 	"strings"
 	"sync"
@@ -39,11 +40,12 @@ type Snapshot struct {
 }
 
 type Orchestrator struct {
-	cfg       config.ServiceConfig
-	tracker   tracker.Client
-	workspace *workspace.Manager
-	runner    Runner
-	publisher HandoffPublisher
+	cfg        config.ServiceConfig
+	tracker    tracker.Client
+	workspace  *workspace.Manager
+	runner     Runner
+	publisher  HandoffPublisher
+	stateStore StateStore
 
 	mu            sync.Mutex
 	running       map[string]runningRun
@@ -61,6 +63,7 @@ type runningRun struct {
 	startedAt  time.Time
 	phase      string
 	finalizing bool
+	attempt    int
 	sessionID  string
 	threadID   string
 	turnID     string
@@ -72,6 +75,12 @@ type Option func(*Orchestrator)
 func WithHandoffPublisher(publisher HandoffPublisher) Option {
 	return func(o *Orchestrator) {
 		o.publisher = publisher
+	}
+}
+
+func WithStateStore(store StateStore) Option {
+	return func(o *Orchestrator) {
+		o.stateStore = store
 	}
 }
 
@@ -91,6 +100,98 @@ func New(cfg config.ServiceConfig, tracker tracker.Client, workspace *workspace.
 		opt(orch)
 	}
 	return orch
+}
+
+func (o *Orchestrator) Recover(ctx context.Context) error {
+	if o.stateStore == nil {
+		return nil
+	}
+	state, err := o.stateStore.Load(ctx)
+	if err != nil {
+		return err
+	}
+	currentStates, err := o.fetchPersistedIssueStates(ctx, state)
+	if err != nil {
+		return err
+	}
+	completed := map[string]bool{}
+	for _, id := range state.Completed {
+		if strings.TrimSpace(id) != "" {
+			completed[id] = true
+		}
+	}
+	retrying := map[string]domain.RetryEntry{}
+	retryIssues := map[string]domain.Issue{}
+	for _, persisted := range state.Retrying {
+		issue := persisted.Issue
+		entry := persisted.Entry
+		id := entry.IssueID
+		if id == "" {
+			id = issue.ID
+			entry.IssueID = id
+		}
+		if id == "" {
+			continue
+		}
+		if refreshed, ok := currentStates[id]; ok {
+			issue.State = refreshed.State
+			if issue.Identifier == "" {
+				issue.Identifier = refreshed.Identifier
+			}
+		}
+		if issue.ID == "" {
+			issue.ID = id
+		}
+		if entry.Identifier == "" {
+			entry.Identifier = issue.Identifier
+		}
+		if !o.isActive(issue.State) {
+			continue
+		}
+		retrying[id] = entry
+		retryIssues[id] = issue
+	}
+	now := time.Now().UTC()
+	for _, run := range state.Running {
+		issue := run.Issue
+		if issue.ID == "" {
+			continue
+		}
+		if refreshed, ok := currentStates[issue.ID]; ok {
+			issue.State = refreshed.State
+			if issue.Identifier == "" {
+				issue.Identifier = refreshed.Identifier
+			}
+		}
+		if o.isTerminal(issue.State) {
+			if run.Workspace != "" {
+				_ = o.workspace.Cleanup(workspace.Workspace{
+					Path:         run.Workspace,
+					WorkspaceKey: filepath.Base(run.Workspace),
+				})
+			}
+			continue
+		}
+		if !o.isActive(issue.State) {
+			continue
+		}
+		retrying[issue.ID] = domain.RetryEntry{
+			IssueID:    issue.ID,
+			Identifier: issue.Identifier,
+			Attempt:    run.Attempt + 1,
+			DueAt:      now,
+			Error:      "recovered_after_restart: previous worker interrupted",
+		}
+		retryIssues[issue.ID] = issue
+	}
+	o.mu.Lock()
+	o.running = map[string]runningRun{}
+	o.claimed = map[string]bool{}
+	o.completed = completed
+	o.retrying = retrying
+	o.retryIssues = retryIssues
+	o.mu.Unlock()
+	return o.saveState(ctx)
 }
 
 func (o *Orchestrator) Tick(ctx context.Context) error {
@@ -157,6 +258,9 @@ func (o *Orchestrator) dispatchDueRetries(ctx context.Context) error {
 			delete(o.retrying, retry.IssueID)
 			delete(o.retryIssues, retry.IssueID)
 			o.mu.Unlock()
+			if err := o.saveState(ctx); err != nil {
+				return err
+			}
 			continue
 		}
 		if !o.canDispatchRetry(issue) {
@@ -171,6 +275,9 @@ func (o *Orchestrator) dispatchDueRetries(ctx context.Context) error {
 			o.retrying[retry.IssueID] = retry
 			o.retryIssues[retry.IssueID] = issue
 			o.mu.Unlock()
+			if saveErr := o.saveState(ctx); saveErr != nil {
+				return saveErr
+			}
 			return err
 		}
 	}
@@ -191,6 +298,7 @@ func (o *Orchestrator) Reconcile(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	mutated := false
 	for _, issue := range states {
 		if o.isTerminal(issue.State) {
 			o.mu.Lock()
@@ -199,6 +307,7 @@ func (o *Orchestrator) Reconcile(ctx context.Context) error {
 				run.cancel()
 				delete(o.running, issue.ID)
 				delete(o.claimed, issue.ID)
+				mutated = true
 			}
 			o.mu.Unlock()
 			if ok {
@@ -211,6 +320,7 @@ func (o *Orchestrator) Reconcile(ctx context.Context) error {
 			if run, ok := o.running[issue.ID]; ok {
 				run.issue.State = issue.State
 				o.running[issue.ID] = run
+				mutated = true
 			}
 			o.mu.Unlock()
 			continue
@@ -222,13 +332,18 @@ func (o *Orchestrator) Reconcile(ctx context.Context) error {
 				run.issue.State = issue.State
 				o.running[issue.ID] = run
 				o.mu.Unlock()
+				mutated = true
 				continue
 			}
 			run.cancel()
 			delete(o.running, issue.ID)
 			delete(o.claimed, issue.ID)
+			mutated = true
 		}
 		o.mu.Unlock()
+	}
+	if mutated {
+		return o.saveState(ctx)
 	}
 	return nil
 }
@@ -306,12 +421,20 @@ func (o *Orchestrator) startRun(parent context.Context, issue domain.Issue, atte
 		return err
 	}
 	ctx, cancel := context.WithCancel(parent)
-	run := runningRun{issue: issue, workspace: ws, cancel: cancel, startedAt: time.Now().UTC(), phase: "starting"}
+	run := runningRun{issue: issue, workspace: ws, cancel: cancel, startedAt: time.Now().UTC(), phase: "starting", attempt: attempt}
 	o.mu.Lock()
 	o.running[issue.ID] = run
 	o.claimed[issue.ID] = true
 	o.dispatchOrder = append(o.dispatchOrder, issue.Identifier)
 	o.mu.Unlock()
+	if err := o.saveState(parent); err != nil {
+		cancel()
+		o.mu.Lock()
+		delete(o.running, issue.ID)
+		delete(o.claimed, issue.ID)
+		o.mu.Unlock()
+		return err
+	}
 	go o.runWorker(ctx, issue, ws, attempt)
 	return nil
 }
@@ -330,9 +453,9 @@ func (o *Orchestrator) runWorker(ctx context.Context, issue domain.Issue, ws wor
 		}
 	}
 	o.mu.Lock()
-	defer o.mu.Unlock()
 	run, ok := o.running[issue.ID]
 	if !ok {
+		o.mu.Unlock()
 		return
 	}
 	run.sessionID = result.SessionID
@@ -350,12 +473,16 @@ func (o *Orchestrator) runWorker(ctx context.Context, issue domain.Issue, ws wor
 			Error:      err.Error(),
 		}
 		o.retryIssues[issue.ID] = issue
+		o.mu.Unlock()
+		_ = o.saveState(context.Background())
 		return
 	}
 	o.completed[issue.ID] = true
 	if final {
 		delete(o.retrying, issue.ID)
 		delete(o.retryIssues, issue.ID)
+		o.mu.Unlock()
+		_ = o.saveState(context.Background())
 		return
 	}
 	nextAttempt := attempt + 1
@@ -367,13 +494,15 @@ func (o *Orchestrator) runWorker(ctx context.Context, issue domain.Issue, ws wor
 		Error:      "continuation",
 	}
 	o.retryIssues[issue.ID] = issue
+	o.mu.Unlock()
+	_ = o.saveState(context.Background())
 }
 
 func (o *Orchestrator) markFinalizing(issueID string, result RunResult) bool {
 	o.mu.Lock()
-	defer o.mu.Unlock()
 	run, ok := o.running[issueID]
 	if !ok {
+		o.mu.Unlock()
 		return false
 	}
 	run.finalizing = true
@@ -383,18 +512,97 @@ func (o *Orchestrator) markFinalizing(issueID string, result RunResult) bool {
 	run.turnID = result.TurnID
 	run.turnCount = result.TurnCount
 	o.running[issueID] = run
+	o.mu.Unlock()
+	_ = o.saveState(context.Background())
 	return true
 }
 
 func (o *Orchestrator) setRunPhase(issueID, phase string) {
 	o.mu.Lock()
-	defer o.mu.Unlock()
 	run, ok := o.running[issueID]
 	if !ok {
+		o.mu.Unlock()
 		return
 	}
 	run.phase = phase
 	o.running[issueID] = run
+	o.mu.Unlock()
+	_ = o.saveState(context.Background())
+}
+
+func (o *Orchestrator) saveState(ctx context.Context) error {
+	if o.stateStore == nil {
+		return nil
+	}
+	return o.stateStore.Save(ctx, o.persistedState())
+}
+
+func (o *Orchestrator) persistedState() PersistedState {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	state := PersistedState{
+		Version:   persistedStateVersion,
+		SavedAt:   time.Now().UTC(),
+		Completed: sortedCompleted(o.completed),
+	}
+	for id, retry := range o.retrying {
+		issue, ok := o.retryIssues[id]
+		if !ok {
+			continue
+		}
+		state.Retrying = append(state.Retrying, PersistedRetry{Entry: retry, Issue: issue})
+	}
+	sort.Slice(state.Retrying, func(i, j int) bool {
+		return state.Retrying[i].Entry.Identifier < state.Retrying[j].Entry.Identifier
+	})
+	for _, run := range o.running {
+		state.Running = append(state.Running, PersistedRun{
+			Issue:     run.issue,
+			Workspace: run.workspace.Path,
+			Attempt:   run.attempt,
+			Phase:     run.phase,
+			StartedAt: run.startedAt,
+		})
+	}
+	sort.Slice(state.Running, func(i, j int) bool {
+		return state.Running[i].Issue.Identifier < state.Running[j].Issue.Identifier
+	})
+	return state
+}
+
+func (o *Orchestrator) fetchPersistedIssueStates(ctx context.Context, state PersistedState) (map[string]domain.Issue, error) {
+	idSet := map[string]bool{}
+	for _, retry := range state.Retrying {
+		id := retry.Entry.IssueID
+		if id == "" {
+			id = retry.Issue.ID
+		}
+		if id != "" {
+			idSet[id] = true
+		}
+	}
+	for _, run := range state.Running {
+		if run.Issue.ID != "" {
+			idSet[run.Issue.ID] = true
+		}
+	}
+	if len(idSet) == 0 {
+		return nil, nil
+	}
+	ids := make([]string, 0, len(idSet))
+	for id := range idSet {
+		ids = append(ids, id)
+	}
+	sort.Strings(ids)
+	issues, err := o.tracker.FetchIssueStatesByIDs(ctx, ids)
+	if err != nil {
+		return nil, err
+	}
+	out := map[string]domain.Issue{}
+	for _, issue := range issues {
+		out[issue.ID] = issue
+	}
+	return out, nil
 }
 
 func (o *Orchestrator) isFinalAttempt(attempt int) bool {

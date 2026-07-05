@@ -3,6 +3,7 @@ package orchestrator
 import (
 	"context"
 	"errors"
+	"os"
 	"strings"
 	"sync"
 	"testing"
@@ -393,6 +394,182 @@ func TestReconcileRefreshesActiveRunningState(t *testing.T) {
 	}
 }
 
+func TestRecoverRestoresCompletedIssuesAndSuppressesCandidateDispatch(t *testing.T) {
+	tracker := &fakeTracker{candidates: []domain.Issue{{ID: "1", Identifier: "ABC-1", State: "Todo"}}}
+	runner := &recordingRunner{}
+	store := &memoryStateStore{loaded: PersistedState{Version: persistedStateVersion, Completed: []string{"1"}}}
+	orch := newTestOrchestratorWithStore(t, tracker, runner, config.AgentConfig{MaxConcurrentAgents: 1, MaxRetryBackoff: time.Minute}, store)
+
+	if err := orch.Recover(context.Background()); err != nil {
+		t.Fatalf("Recover returned error: %v", err)
+	}
+	if err := orch.Tick(context.Background()); err != nil {
+		t.Fatalf("Tick returned error: %v", err)
+	}
+	if got := runner.identifiers(); len(got) != 0 {
+		t.Fatalf("completed issue was dispatched after recovery: %v", got)
+	}
+}
+
+func TestRecoverDispatchesPersistedDueRetryWithStoredAttempt(t *testing.T) {
+	tracker := &fakeTracker{states: []domain.Issue{{ID: "1", Identifier: "ABC-1", State: "Todo"}}}
+	runner := &recordingRunner{}
+	store := &memoryStateStore{loaded: PersistedState{Version: persistedStateVersion, Retrying: []PersistedRetry{{
+		Entry: domain.RetryEntry{IssueID: "1", Identifier: "ABC-1", Attempt: 2, DueAt: time.Now().Add(-time.Second), Error: "boom"},
+		Issue: domain.Issue{ID: "1", Identifier: "ABC-1", State: "Todo"},
+	}}}}
+	orch := newTestOrchestratorWithStore(t, tracker, runner, config.AgentConfig{MaxConcurrentAgents: 1, MaxRetryBackoff: time.Minute}, store)
+
+	if err := orch.Recover(context.Background()); err != nil {
+		t.Fatalf("Recover returned error: %v", err)
+	}
+	if err := orch.Tick(context.Background()); err != nil {
+		t.Fatalf("Tick returned error: %v", err)
+	}
+	runner.waitFor(1)
+	if got := runner.attempts(); len(got) != 1 || got[0] != 2 {
+		t.Fatalf("retry dispatched with attempts %v, want [2]", got)
+	}
+}
+
+func TestRecoverKeepsPersistedFutureRetryQueued(t *testing.T) {
+	tracker := &fakeTracker{states: []domain.Issue{{ID: "1", Identifier: "ABC-1", State: "Todo"}}}
+	runner := &recordingRunner{}
+	dueAt := time.Now().Add(time.Hour)
+	store := &memoryStateStore{loaded: PersistedState{Version: persistedStateVersion, Retrying: []PersistedRetry{{
+		Entry: domain.RetryEntry{IssueID: "1", Identifier: "ABC-1", Attempt: 2, DueAt: dueAt, Error: "boom"},
+		Issue: domain.Issue{ID: "1", Identifier: "ABC-1", State: "Todo"},
+	}}}}
+	orch := newTestOrchestratorWithStore(t, tracker, runner, config.AgentConfig{MaxConcurrentAgents: 1, MaxRetryBackoff: time.Minute}, store)
+
+	if err := orch.Recover(context.Background()); err != nil {
+		t.Fatalf("Recover returned error: %v", err)
+	}
+	if err := orch.Tick(context.Background()); err != nil {
+		t.Fatalf("Tick returned error: %v", err)
+	}
+	if got := runner.identifiers(); len(got) != 0 {
+		t.Fatalf("future retry dispatched after recovery: %v", got)
+	}
+	snap := orch.Snapshot()
+	if len(snap.Retrying) != 1 || snap.Retrying[0].Attempt != 2 || !snap.Retrying[0].DueAt.Equal(dueAt) {
+		t.Fatalf("future retry not preserved: %#v", snap.Retrying)
+	}
+}
+
+func TestRecoverConvertsActivePersistedRunningToDueRetry(t *testing.T) {
+	tracker := &fakeTracker{states: []domain.Issue{{ID: "1", Identifier: "ABC-1", State: "Todo"}}}
+	runner := &recordingRunner{}
+	store := &memoryStateStore{loaded: PersistedState{Version: persistedStateVersion, Running: []PersistedRun{{
+		Issue:     domain.Issue{ID: "1", Identifier: "ABC-1", State: "Todo"},
+		Workspace: "/tmp/ABC-1",
+		Attempt:   0,
+		Phase:     "running",
+		StartedAt: time.Now().Add(-time.Minute),
+	}}}}
+	orch := newTestOrchestratorWithStore(t, tracker, runner, config.AgentConfig{MaxConcurrentAgents: 1, MaxRetryBackoff: time.Minute}, store)
+
+	if err := orch.Recover(context.Background()); err != nil {
+		t.Fatalf("Recover returned error: %v", err)
+	}
+	snap := orch.Snapshot()
+	if len(snap.Retrying) != 1 || snap.Retrying[0].Attempt != 1 || !strings.Contains(snap.Retrying[0].Error, "recovered_after_restart") {
+		t.Fatalf("active running issue was not converted to retry: %#v", snap.Retrying)
+	}
+	if len(snap.Running) != 0 {
+		t.Fatalf("recovered process should not restore old goroutines as running: %#v", snap.Running)
+	}
+}
+
+func TestRecoverDropsNonActivePersistedRunning(t *testing.T) {
+	tracker := &fakeTracker{states: []domain.Issue{{ID: "1", Identifier: "ABC-1", State: "In Review"}}}
+	runner := &recordingRunner{}
+	store := &memoryStateStore{loaded: PersistedState{Version: persistedStateVersion, Running: []PersistedRun{{
+		Issue:     domain.Issue{ID: "1", Identifier: "ABC-1", State: "Todo"},
+		Workspace: "/tmp/ABC-1",
+		Attempt:   0,
+		Phase:     "running",
+		StartedAt: time.Now().Add(-time.Minute),
+	}}}}
+	orch := newTestOrchestratorWithStore(t, tracker, runner, config.AgentConfig{MaxConcurrentAgents: 1, MaxRetryBackoff: time.Minute}, store)
+
+	if err := orch.Recover(context.Background()); err != nil {
+		t.Fatalf("Recover returned error: %v", err)
+	}
+	snap := orch.Snapshot()
+	if len(snap.Retrying) != 0 || len(snap.Running) != 0 {
+		t.Fatalf("non-active running issue should be dropped, got running=%#v retrying=%#v", snap.Running, snap.Retrying)
+	}
+}
+
+func TestRecoverDropsTerminalPersistedRunningAndCleansWorkspace(t *testing.T) {
+	tracker := &fakeTracker{states: []domain.Issue{{ID: "1", Identifier: "ABC-1", State: "Done"}}}
+	runner := &recordingRunner{}
+	orch := newTestOrchestratorWithAgent(t, tracker, runner, config.AgentConfig{MaxConcurrentAgents: 1, MaxRetryBackoff: time.Minute})
+	ws, err := orch.workspace.Ensure(domain.Issue{ID: "1", Identifier: "ABC-1", State: "Todo"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	store := &memoryStateStore{loaded: PersistedState{Version: persistedStateVersion, Running: []PersistedRun{{
+		Issue:     domain.Issue{ID: "1", Identifier: "ABC-1", State: "Todo"},
+		Workspace: ws.Path,
+		Attempt:   0,
+		Phase:     "running",
+		StartedAt: time.Now().Add(-time.Minute),
+	}}}}
+	orch.stateStore = store
+
+	if err := orch.Recover(context.Background()); err != nil {
+		t.Fatalf("Recover returned error: %v", err)
+	}
+	if _, err := os.Stat(ws.Path); !os.IsNotExist(err) {
+		t.Fatalf("terminal recovered workspace was not cleaned up: %v", err)
+	}
+}
+
+func TestRecoverReturnsTrackerRefreshError(t *testing.T) {
+	tracker := &fakeTracker{err: errors.New("linear unavailable")}
+	runner := &recordingRunner{}
+	store := &memoryStateStore{loaded: PersistedState{Version: persistedStateVersion, Retrying: []PersistedRetry{{
+		Entry: domain.RetryEntry{IssueID: "1", Identifier: "ABC-1", Attempt: 1, DueAt: time.Now().Add(-time.Second)},
+		Issue: domain.Issue{ID: "1", Identifier: "ABC-1", State: "Todo"},
+	}}}}
+	orch := newTestOrchestratorWithStore(t, tracker, runner, config.AgentConfig{MaxConcurrentAgents: 1, MaxRetryBackoff: time.Minute}, store)
+
+	err := orch.Recover(context.Background())
+	if err == nil || !strings.Contains(err.Error(), "linear unavailable") {
+		t.Fatalf("expected tracker refresh error, got %v", err)
+	}
+	if got := runner.identifiers(); len(got) != 0 {
+		t.Fatalf("worker dispatched despite recovery error: %v", got)
+	}
+}
+
+func TestStateStorePersistsRunningAndFinalizingPhases(t *testing.T) {
+	tracker := &fakeTracker{candidates: []domain.Issue{{ID: "1", Identifier: "ABC-1", State: "Todo"}}}
+	runner := newGateRunner()
+	defer runner.release()
+	publisher := newBlockingPublisher()
+	store := &memoryStateStore{}
+	orch := newTestOrchestratorWithStoreAndPublisher(t, tracker, runner, config.AgentConfig{MaxConcurrentAgents: 1, MaxTurns: 1, MaxRetryBackoff: time.Minute}, store, publisher)
+
+	if err := orch.Tick(context.Background()); err != nil {
+		t.Fatalf("Tick returned error: %v", err)
+	}
+	eventuallyOrchestrator(t, func() bool {
+		state := store.latest()
+		return len(state.Running) == 1 && state.Running[0].Phase == "running"
+	})
+	runner.release()
+	publisher.waitStarted(t)
+	eventuallyOrchestrator(t, func() bool {
+		state := store.latest()
+		return len(state.Running) == 1 && state.Running[0].Phase == "finalizing"
+	})
+	publisher.release()
+	publisher.waitDone(t)
+}
+
 func newTestOrchestrator(t *testing.T, tracker *fakeTracker, runner Runner, max int) *Orchestrator {
 	t.Helper()
 	return newTestOrchestratorWithAgent(t, tracker, runner, config.AgentConfig{MaxConcurrentAgents: max, MaxRetryBackoff: time.Minute})
@@ -420,6 +597,28 @@ func newTestOrchestratorWithPublisher(t *testing.T, tracker *fakeTracker, runner
 	return New(cfg, tracker, manager, runner, WithHandoffPublisher(publisher))
 }
 
+func newTestOrchestratorWithStore(t *testing.T, tracker *fakeTracker, runner Runner, agent config.AgentConfig, store StateStore) *Orchestrator {
+	t.Helper()
+	root := t.TempDir()
+	cfg := config.ServiceConfig{
+		Tracker: config.TrackerConfig{ActiveStates: []string{"Todo", "In Progress"}, TerminalStates: []string{"Done", "Closed"}},
+		Agent:   agent,
+	}
+	manager := workspace.NewManager(config.WorkspaceConfig{Root: root}, config.HooksConfig{Timeout: time.Second})
+	return New(cfg, tracker, manager, runner, WithStateStore(store))
+}
+
+func newTestOrchestratorWithStoreAndPublisher(t *testing.T, tracker *fakeTracker, runner Runner, agent config.AgentConfig, store StateStore, publisher HandoffPublisher) *Orchestrator {
+	t.Helper()
+	root := t.TempDir()
+	cfg := config.ServiceConfig{
+		Tracker: config.TrackerConfig{ActiveStates: []string{"Todo", "In Progress"}, TerminalStates: []string{"Done", "Closed"}},
+		Agent:   agent,
+	}
+	manager := workspace.NewManager(config.WorkspaceConfig{Root: root}, config.HooksConfig{Timeout: time.Second})
+	return New(cfg, tracker, manager, runner, WithStateStore(store), WithHandoffPublisher(publisher))
+}
+
 func dispatchOrder(orch *Orchestrator) []string {
 	orch.mu.Lock()
 	defer orch.mu.Unlock()
@@ -441,15 +640,25 @@ func sameStrings(left, right []string) bool {
 type fakeTracker struct {
 	candidates []domain.Issue
 	states     []domain.Issue
+	err        error
 }
 
 func (f *fakeTracker) FetchCandidateIssues(context.Context) ([]domain.Issue, error) {
+	if f.err != nil {
+		return nil, f.err
+	}
 	return f.candidates, nil
 }
 func (f *fakeTracker) FetchIssuesByStates(context.Context, []string) ([]domain.Issue, error) {
+	if f.err != nil {
+		return nil, f.err
+	}
 	return nil, nil
 }
 func (f *fakeTracker) FetchIssueStatesByIDs(context.Context, []string) ([]domain.Issue, error) {
+	if f.err != nil {
+		return nil, f.err
+	}
 	return f.states, nil
 }
 
@@ -601,6 +810,54 @@ func (r *gateRunner) Run(ctx context.Context, issue domain.Issue, ws workspace.W
 
 func (r *gateRunner) release() {
 	r.releaseOnce.Do(func() { close(r.released) })
+}
+
+type memoryStateStore struct {
+	mu     sync.Mutex
+	loaded PersistedState
+	saves  []PersistedState
+	err    error
+}
+
+func (s *memoryStateStore) Load(context.Context) (PersistedState, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.err != nil {
+		return PersistedState{}, s.err
+	}
+	return s.loaded, nil
+}
+
+func (s *memoryStateStore) Save(_ context.Context, state PersistedState) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.err != nil {
+		return s.err
+	}
+	s.saves = append(s.saves, state)
+	s.loaded = state
+	return nil
+}
+
+func (s *memoryStateStore) latest() PersistedState {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if len(s.saves) == 0 {
+		return PersistedState{}
+	}
+	return s.saves[len(s.saves)-1]
+}
+
+func eventuallyOrchestrator(t *testing.T, check func() bool) {
+	t.Helper()
+	deadline := time.Now().Add(time.Second)
+	for time.Now().Before(deadline) {
+		if check() {
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Fatal("condition was not met before timeout")
 }
 
 func waitForRetry(t *testing.T, orch *Orchestrator, issueID string) {
