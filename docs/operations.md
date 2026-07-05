@@ -51,20 +51,21 @@ During a parallel Symphony run, keep the loopback dashboard and JSON state open 
 5. Finished, blocked, or cancelled issues disappear from `running` after a refresh, and no stale
    workspace/session row remains for a completed worker.
 
-## Restart/Resume Checklist
+## Crash/Restart Recovery Pilot Checklist
 
 Symphony stores scheduler state at `<logs-root>/orchestrator-state.json`; `--logs-root` defaults to
-`./log`. Use the same logs root when restarting a pilot.
+`./log`. Use the same workflow file and logs root for the whole pilot.
 
-1. Before restarting, note the current `/api/v1/state` `running` and `retrying` rows.
-2. Stop and restart Symphony with the same workflow path and `--logs-root`.
-3. Confirm completed issue IDs are not dispatched again even if Linear still reports an active
-   state.
-4. Confirm persisted retries keep their attempt number and due time.
-5. Confirm interrupted active workers are not restored as phantom `running` rows; they are converted
-   into due retries with `recovered_after_restart: previous worker interrupted`.
-6. Confirm interrupted workspaces remain available for evidence unless Linear has moved the issue to
-   a terminal state, in which case cleanup may remove the workspace.
+1. Start one low-risk eligible issue and record `/api/v1/state` `running`, `retrying`, issue ID,
+   attempt, session ID, and workspace path.
+2. Stop the Symphony process while the worker is active, then restart it with the same workflow path
+   and `--logs-root`.
+3. Refresh `/api/v1/state` and confirm no stale `running` row remains for the interrupted session.
+4. Confirm the interrupted issue becomes a due retry with the next attempt and
+   `recovered_after_restart: previous worker interrupted`.
+5. Confirm completed issue IDs from the same logs root are not dispatched again.
+6. Confirm the interrupted workspace is still available for evidence unless the tracker has moved the
+   issue to a terminal state and cleanup has removed it.
 
 Recovery does not resume an old Codex process or app-server session. It reconciles tracker state and
 starts a new worker attempt when the issue is still active and eligible.
