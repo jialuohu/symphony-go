@@ -75,6 +75,21 @@ func newMCPServer() *mcpserver.Server {
 			Handler: mcpCreateIssueBatch,
 		},
 		{
+			Name:        "symphony_workflow_init",
+			Description: "Create or dry-run a project-specific Symphony WORKFLOW.md. Defaults to dry_run=true; live file writes require dry_run=false and confirm=true.",
+			InputSchema: objectSchema(map[string]any{
+				"target_root":  stringSchema("Repository root to copy into worker workspaces."),
+				"output":       stringSchema("Workflow file path to write."),
+				"project_slug": stringSchema("Linear project slug."),
+				"team_key":     stringSchema("Linear team key. Defaults to JH."),
+				"port":         numberSchema("Loopback HTTP observability port. Defaults to 4000."),
+				"concurrency":  numberSchema("Global and per-active-state worker concurrency. Defaults to 1."),
+				"dry_run":      boolSchema("Render workflow without writing. Defaults to true."),
+				"confirm":      boolSchema("Required with dry_run=false for live file writes."),
+			}, []string{"target_root", "output", "project_slug"}),
+			Handler: mcpWorkflowInit,
+		},
+		{
 			Name:        "symphony_state",
 			Description: "Read the running Symphony daemon state API, or one issue row by identifier.",
 			InputSchema: objectSchema(map[string]any{
@@ -194,6 +209,62 @@ func mcpCreateIssueBatch(args map[string]any) (any, error) {
 		created = append(created, issue)
 	}
 	return map[string]any{"dry_run": false, "count": len(created), "issues": created}, nil
+}
+
+func mcpWorkflowInit(args map[string]any) (any, error) {
+	opts := workflowInitOptions{
+		TargetRoot:  stringArg(args, "target_root", ""),
+		Output:      stringArg(args, "output", ""),
+		ProjectSlug: stringArg(args, "project_slug", ""),
+		TeamKey:     stringArg(args, "team_key", "JH"),
+		Port:        intArg(args, "port", 4000),
+		Concurrency: intArg(args, "concurrency", 1),
+	}
+	workflowText, err := renderWorkflowInit(opts)
+	if err != nil {
+		return map[string]any{"dry_run": boolArg(args, "dry_run", true), "error": workflowInitErrorCode(err)}, nil
+	}
+	normalizedTargetRoot, normalizedOutput, _, _, _, _, err := normalizeWorkflowInitOptions(opts)
+	if err != nil {
+		return map[string]any{"dry_run": boolArg(args, "dry_run", true), "error": workflowInitErrorCode(err)}, nil
+	}
+	dryRun := boolArg(args, "dry_run", true)
+	if dryRun {
+		return map[string]any{
+			"dry_run":      true,
+			"target_root":  normalizedTargetRoot,
+			"output":       normalizedOutput,
+			"workflow":     workflowText,
+			"project_slug": opts.ProjectSlug,
+			"team_key":     firstNonEmptyString(opts.TeamKey, "JH"),
+			"port":         opts.Port,
+			"concurrency":  opts.Concurrency,
+		}, nil
+	}
+	if !boolArg(args, "confirm", false) {
+		return map[string]any{"dry_run": false, "error": "confirm_required", "target_root": normalizedTargetRoot, "output": normalizedOutput}, nil
+	}
+	if err := writeWorkflowInit(normalizedOutput, workflowText); err != nil {
+		return nil, err
+	}
+	return map[string]any{
+		"dry_run":      false,
+		"written":      true,
+		"target_root":  normalizedTargetRoot,
+		"output":       normalizedOutput,
+		"project_slug": opts.ProjectSlug,
+		"team_key":     firstNonEmptyString(opts.TeamKey, "JH"),
+		"port":         opts.Port,
+		"concurrency":  opts.Concurrency,
+	}, nil
+}
+
+func workflowInitErrorCode(err error) string {
+	text := err.Error()
+	if i := strings.Index(text, ":"); i >= 0 {
+		return strings.TrimSpace(text[:i])
+	}
+	return text
 }
 
 func mcpIssueFlags(args map[string]any) issueCreateFlags {
@@ -404,6 +475,31 @@ func boolArg(args map[string]any, key string, fallback bool) bool {
 		return fallback
 	}
 	return value
+}
+
+func intArg(args map[string]any, key string, fallback int) int {
+	value, ok := args[key]
+	if !ok {
+		return fallback
+	}
+	switch n := value.(type) {
+	case int:
+		return n
+	case int64:
+		return int(n)
+	case float64:
+		return int(n)
+	case json.Number:
+		parsed, err := n.Int64()
+		if err == nil {
+			return int(parsed)
+		}
+	}
+	return fallback
+}
+
+func numberSchema(description string) map[string]any {
+	return map[string]any{"type": "number", "description": description}
 }
 
 func stringSliceArg(args map[string]any, key string) []string {

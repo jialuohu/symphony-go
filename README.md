@@ -215,6 +215,25 @@ symphony issue create \
 Workers should not create Linear issues. Codex uses this command while planning a Symphony batch;
 the daemon later picks up only issues that have the configured ready labels and active state.
 
+## Project Workflow Initialization
+
+The committed `WORKFLOW.md` in this repository is for Symphony Go itself. For unrelated app or
+website projects, create a project-specific workflow before creating runnable Linear issues:
+
+```bash
+symphony workflow init \
+  --target-root $HOME/codes/example-project \
+  --output $HOME/codes/example-project/WORKFLOW.md \
+  --project-slug replace-with-linear-project-slug \
+  --team-key JH \
+  --port 4001 \
+  --concurrency 2 \
+  --dry-run
+```
+
+Review the dry-run output first. The generated workflow copies only the selected target repo into
+worker workspaces, uses manual handoff, and allows code changes within each Linear issue scope.
+
 ## Codex MCP Adapter
 
 The MCP adapter is optional. It gives Codex typed tools for planner-side control operations while
@@ -229,16 +248,18 @@ Exposed tools:
 
 - `symphony_create_issue` dry-runs or creates one Symphony-ready Linear issue from a workflow.
 - `symphony_create_issue_batch` dry-runs or creates several issues from one reviewed batch payload.
+- `symphony_workflow_init` dry-runs or writes a project-specific Symphony workflow.
 - `symphony_state` reads the loopback daemon state API or one issue row.
 - `symphony_refresh` triggers one daemon refresh tick.
 - `symphony_handoff_summary` summarizes selected workspace changes before manual handoff.
 - `symphony_add_linear_comment` adds a Linear evidence comment after review.
 - `symphony_move_linear_issue` moves a Linear issue to a named state after review.
 
-Issue creation and closeout tools default to `dry_run: true`. Live Linear mutation requires both
-`dry_run: false` and `confirm: true`, so the normal flow remains review the payload first, then
-explicitly create or close out. Workers should not use the MCP adapter to create more Linear issues
-or mutate Linear state from inside their workspaces.
+Issue creation, workflow initialization, and closeout tools default to `dry_run: true`. Live Linear
+mutation or workflow file writes require both `dry_run: false` and `confirm: true`, so the normal
+flow remains review the payload first, then explicitly create, write, or close out. Workers should
+not use the MCP adapter to create more Linear issues or mutate Linear state from inside their
+workspaces.
 
 A local Codex MCP entry can wrap the installed binary and secret file:
 

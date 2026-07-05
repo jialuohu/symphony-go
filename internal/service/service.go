@@ -178,6 +178,9 @@ func RunMain(args []string) int {
 	if len(args) > 0 && args[0] == "issue" {
 		return runIssue(args[1:])
 	}
+	if len(args) > 0 && args[0] == "workflow" {
+		return runWorkflow(args[1:])
+	}
 	if len(args) > 0 && args[0] == "mcp" {
 		return runMCP(args[1:])
 	}
@@ -202,6 +205,217 @@ func RunMain(args []string) int {
 		return 1
 	}
 	return 0
+}
+
+func runWorkflow(args []string) int {
+	if len(args) == 0 {
+		fmt.Fprintln(os.Stderr, "expected workflow subcommand: init")
+		return 2
+	}
+	switch args[0] {
+	case "init":
+		return runWorkflowInit(args[1:])
+	default:
+		fmt.Fprintf(os.Stderr, "unknown workflow subcommand: %s\n", args[0])
+		return 2
+	}
+}
+
+type workflowInitOptions struct {
+	TargetRoot  string
+	Output      string
+	ProjectSlug string
+	TeamKey     string
+	Port        int
+	Concurrency int
+}
+
+func runWorkflowInit(args []string) int {
+	fs := flag.NewFlagSet("symphony workflow init", flag.ContinueOnError)
+	fs.SetOutput(os.Stderr)
+	opts := workflowInitOptions{TeamKey: "JH", Port: 4000, Concurrency: 1}
+	var dryRun bool
+	fs.StringVar(&opts.TargetRoot, "target-root", "", "repository root copied into worker workspaces")
+	fs.StringVar(&opts.Output, "output", "", "workflow file to write")
+	fs.StringVar(&opts.ProjectSlug, "project-slug", "", "Linear project slug")
+	fs.StringVar(&opts.TeamKey, "team-key", opts.TeamKey, "Linear team key")
+	fs.IntVar(&opts.Port, "port", opts.Port, "loopback HTTP observability port")
+	fs.IntVar(&opts.Concurrency, "concurrency", opts.Concurrency, "global and per-active-state worker concurrency")
+	fs.BoolVar(&dryRun, "dry-run", false, "print workflow without writing")
+	if err := fs.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return 0
+		}
+		return 2
+	}
+	workflowText, err := renderWorkflowInit(opts)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return 2
+	}
+	_, output, _, _, _, _, err := normalizeWorkflowInitOptions(opts)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return 2
+	}
+	if dryRun {
+		fmt.Print(workflowText)
+		return 0
+	}
+	if err := writeWorkflowInit(output, workflowText); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return 1
+	}
+	fmt.Fprintf(os.Stderr, "wrote workflow: %s\n", output)
+	return 0
+}
+
+func renderWorkflowInit(opts workflowInitOptions) (string, error) {
+	targetRoot, _, projectSlug, teamKey, port, concurrency, err := normalizeWorkflowInitOptions(opts)
+	if err != nil {
+		return "", err
+	}
+	quotedTargetRoot := serviceShellQuote(targetRoot)
+	return fmt.Sprintf(`---
+tracker:
+  kind: linear
+  api_key: $LINEAR_API_KEY
+  project_slug: %q
+  team_key: %s
+  required_labels:
+    - codex-ready
+    - symphony
+  active_states:
+    - Todo
+    - In Progress
+  terminal_states:
+    - Done
+    - Closed
+    - Cancelled
+    - Canceled
+    - Duplicate
+polling:
+  interval_ms: 30000
+workspace:
+  root: ~/symphony-workspaces
+hooks:
+  timeout_ms: 60000
+  after_create: |
+    rsync -a \
+      --exclude .git \
+      --exclude node_modules \
+      --exclude .next \
+      --exclude dist \
+      --exclude build \
+      --exclude coverage \
+      --exclude .env* \
+      %s/ .
+  before_run: |
+    git status --short || true
+agent:
+  max_concurrent_agents: %d
+  max_concurrent_agents_by_state:
+    Todo: %d
+    In Progress: %d
+  max_turns: 1
+  max_retry_backoff_ms: 300000
+codex:
+  command: codex app-server
+  approval_policy: never
+  thread_sandbox: workspace-write
+  turn_sandbox_policy:
+    type: workspaceWrite
+    networkAccess: true
+  turn_timeout_ms: 900000
+  read_timeout_ms: 5000
+handoff:
+  mode: manual
+  target_root: %q
+server:
+  port: %d
+---
+You are a Symphony worker running inside an isolated workspace for Linear issue {{ issue.identifier }}.
+
+Title: {{ issue.title }}
+
+Description:
+{{ issue.description }}
+
+Attempt: {{ attempt }}
+
+Rules:
+- Work only in the current issue workspace.
+- Code changes are allowed when they are within the issue scope.
+- Do not create or modify additional Linear objects.
+- If requirements are ambiguous, credentials are missing, or Codex asks for approval/user input, stop and report the blocker.
+- Before finishing, run the smallest relevant verification command and report the result.
+`, projectSlug, teamKey, quotedTargetRoot, concurrency, concurrency, concurrency, targetRoot, port), nil
+}
+
+func normalizeWorkflowInitOptions(opts workflowInitOptions) (targetRoot, output, projectSlug, teamKey string, port, concurrency int, err error) {
+	targetRoot = strings.TrimSpace(opts.TargetRoot)
+	output = strings.TrimSpace(opts.Output)
+	projectSlug = strings.TrimSpace(opts.ProjectSlug)
+	teamKey = strings.TrimSpace(opts.TeamKey)
+	port = opts.Port
+	concurrency = opts.Concurrency
+	if targetRoot == "" {
+		return "", "", "", "", 0, 0, fmt.Errorf("missing --target-root")
+	}
+	absTargetRoot, err := filepath.Abs(targetRoot)
+	if err != nil {
+		return "", "", "", "", 0, 0, fmt.Errorf("invalid_target_root: %w", err)
+	}
+	info, err := os.Stat(absTargetRoot)
+	if err != nil || !info.IsDir() {
+		return "", "", "", "", 0, 0, fmt.Errorf("target_root_not_directory: %s", absTargetRoot)
+	}
+	if output == "" {
+		return "", "", "", "", 0, 0, fmt.Errorf("missing --output")
+	}
+	absOutput, err := filepath.Abs(output)
+	if err != nil {
+		return "", "", "", "", 0, 0, fmt.Errorf("invalid_output: %w", err)
+	}
+	if projectSlug == "" {
+		return "", "", "", "", 0, 0, fmt.Errorf("missing --project-slug")
+	}
+	if teamKey == "" {
+		teamKey = "JH"
+	}
+	if port <= 0 {
+		return "", "", "", "", 0, 0, fmt.Errorf("invalid --port: %d", port)
+	}
+	if concurrency <= 0 {
+		return "", "", "", "", 0, 0, fmt.Errorf("invalid --concurrency: %d", concurrency)
+	}
+	return absTargetRoot, absOutput, projectSlug, teamKey, port, concurrency, nil
+}
+
+func writeWorkflowInit(output, workflowText string) error {
+	if strings.TrimSpace(output) == "" {
+		return fmt.Errorf("missing --output")
+	}
+	if err := os.MkdirAll(filepath.Dir(output), 0o755); err != nil {
+		return fmt.Errorf("create_output_parent: %w", err)
+	}
+	tmp, err := os.CreateTemp(filepath.Dir(output), "."+filepath.Base(output)+".*.tmp")
+	if err != nil {
+		return fmt.Errorf("create_temp_workflow: %w", err)
+	}
+	tmpName := tmp.Name()
+	defer os.Remove(tmpName)
+	if _, err := tmp.WriteString(workflowText); err != nil {
+		_ = tmp.Close()
+		return fmt.Errorf("write_temp_workflow: %w", err)
+	}
+	if err := tmp.Close(); err != nil {
+		return fmt.Errorf("close_temp_workflow: %w", err)
+	}
+	if err := os.Rename(tmpName, output); err != nil {
+		return fmt.Errorf("write_workflow: %w", err)
+	}
+	return nil
 }
 
 func runIssue(args []string) int {

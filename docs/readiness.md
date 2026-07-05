@@ -155,8 +155,8 @@ Before declaring V1 ready, confirm:
   - `ABC-30` (`docs/readiness.md`)
   - `ABC-31` (`README.md`)
 - Evidence:
-  - Installed `symphony mcp` `tools/list` returned all seven Symphony tools, including
-    `symphony_add_linear_comment` and `symphony_move_linear_issue`.
+  - Installed `symphony mcp` `tools/list` returned all eight Symphony tools, including
+    `symphony_workflow_init`, `symphony_add_linear_comment`, and `symphony_move_linear_issue`.
   - The active Codex thread still exposed the older five-tool namespace; exact tool discovery for
     the closeout tools returned no results, so closeout used the installed MCP server fallback.
   - Fresh-thread verification could not be completed from this runtime because the app exposed a
@@ -174,8 +174,8 @@ Before declaring V1 ready, confirm:
   - `codex plugin list --marketplace jialuo-codex-toolbox --json` reported
     `symphony-tools` installed and enabled.
   - `codex mcp get symphony` reported the plugin-managed wrapper with prompt-gated mutating tools.
-  - Installed `symphony mcp` `tools/list` returned all seven Symphony tools, including
-    `symphony_add_linear_comment` and `symphony_move_linear_issue`.
+  - Installed `symphony mcp` `tools/list` returned all eight Symphony tools, including
+    `symphony_workflow_init`, `symphony_add_linear_comment`, and `symphony_move_linear_issue`.
   - Installed `symphony mcp` dry-ran `symphony_create_issue` and produced the expected payload for
     project slug `replace-with-linear-project-slug`, team `ABC`, labels `codex-ready` and `symphony`, state `Todo`, and
     no Linear mutation.
@@ -184,8 +184,9 @@ Before declaring V1 ready, confirm:
   - Programmatic fresh-thread creation could not be completed from this runtime because
     `list_projects` and `create_thread` both returned `No handler registered for tool`.
 - Follow-up after Codex restart:
-  - `tool_search` exposed all seven plugin-provided Symphony tools in the active Codex thread,
-    including `symphony_add_linear_comment` and `symphony_move_linear_issue`.
+  - `tool_search` exposed all eight plugin-provided Symphony tools in the active Codex thread,
+    including `symphony_workflow_init`, `symphony_add_linear_comment`, and
+    `symphony_move_linear_issue`.
   - `symphony_state` returned `counts.running == 0` and `counts.retrying == 0`.
   - `symphony_create_issue` dry-run produced the expected payload for project slug `replace-with-linear-project-slug`,
     team `ABC`, labels `codex-ready` and `symphony`, state `Todo`, and no Linear mutation.

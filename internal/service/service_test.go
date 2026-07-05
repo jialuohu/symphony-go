@@ -64,6 +64,89 @@ func TestRunMainIssueCreateHelpExitsZero(t *testing.T) {
 	}
 }
 
+func TestRunMainWorkflowInitHelpExitsZero(t *testing.T) {
+	if code := RunMain([]string{"workflow", "init", "--help"}); code != 0 {
+		t.Fatalf("RunMain workflow init --help returned %d", code)
+	}
+}
+
+func TestWorkflowInitDryRunRendersProjectWorkflow(t *testing.T) {
+	targetRoot := t.TempDir()
+	workflowText, err := renderWorkflowInit(workflowInitOptions{
+		TargetRoot:  targetRoot,
+		Output:      filepath.Join(t.TempDir(), "WORKFLOW.md"),
+		ProjectSlug: "project-slug",
+		TeamKey:     "JH",
+		Port:        4010,
+		Concurrency: 3,
+	})
+	if err != nil {
+		t.Fatalf("renderWorkflowInit returned error: %v", err)
+	}
+	for _, expected := range []string{
+		`project_slug: "project-slug"`,
+		"team_key: ABC",
+		"- codex-ready",
+		"- symphony",
+		"max_concurrent_agents: 3",
+		"Todo: 3",
+		"In Progress: 3",
+		"port: 4010",
+		"handoff:",
+		"mode: manual",
+		"Code changes are allowed when they are within the issue scope.",
+		serviceShellQuote(targetRoot) + "/ .",
+	} {
+		if !strings.Contains(workflowText, expected) {
+			t.Fatalf("workflow missing %q:\n%s", expected, workflowText)
+		}
+	}
+	if strings.Contains(workflowText, "documentation-only") {
+		t.Fatalf("project workflow should not inherit docs-only rule:\n%s", workflowText)
+	}
+}
+
+func TestRunMainWorkflowInitWritesOutputFile(t *testing.T) {
+	targetRoot := t.TempDir()
+	output := filepath.Join(t.TempDir(), "WORKFLOW.md")
+
+	code := RunMain([]string{
+		"workflow", "init",
+		"--target-root", targetRoot,
+		"--output", output,
+		"--project-slug", "pilot-slug",
+		"--team-key", "JH",
+		"--port", "4011",
+		"--concurrency", "2",
+	})
+	if code != 0 {
+		t.Fatalf("RunMain returned %d", code)
+	}
+	got, err := os.ReadFile(output)
+	if err != nil {
+		t.Fatalf("read output workflow: %v", err)
+	}
+	if !strings.Contains(string(got), `project_slug: "pilot-slug"`) || !strings.Contains(string(got), "port: 4011") {
+		t.Fatalf("bad workflow output:\n%s", got)
+	}
+}
+
+func TestRunMainWorkflowInitRejectsMissingTargetRoot(t *testing.T) {
+	output := filepath.Join(t.TempDir(), "WORKFLOW.md")
+	code := RunMain([]string{
+		"workflow", "init",
+		"--target-root", filepath.Join(t.TempDir(), "missing"),
+		"--output", output,
+		"--project-slug", "pilot-slug",
+	})
+	if code == 0 {
+		t.Fatal("expected missing target root to fail")
+	}
+	if _, err := os.Stat(output); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("output file should not be written, stat err=%v", err)
+	}
+}
+
 func TestRunMainHandoffAppliesSelectedFile(t *testing.T) {
 	target := t.TempDir()
 	workspace := t.TempDir()

@@ -3,6 +3,7 @@ package service
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -62,6 +63,94 @@ func TestMCPCreateIssueRequiresConfirmForLiveMutation(t *testing.T) {
 
 	if result["error"] != "confirm_required" {
 		t.Fatalf("expected confirm_required error, got %#v", result)
+	}
+}
+
+func TestMCPWorkflowInitDefaultsToDryRun(t *testing.T) {
+	targetRoot := t.TempDir()
+	output := filepath.Join(t.TempDir(), "WORKFLOW.md")
+
+	result := callServiceMCPTool(t, "symphony_workflow_init", map[string]any{
+		"target_root":  targetRoot,
+		"output":       output,
+		"project_slug": "pilot-slug",
+		"team_key":     "JH",
+		"port":         4012,
+		"concurrency":  2,
+	})
+
+	if result["dry_run"] != true || result["output"] != output || result["target_root"] != targetRoot {
+		t.Fatalf("bad dry-run result: %#v", result)
+	}
+	workflowText := result["workflow"].(string)
+	if !strings.Contains(workflowText, `project_slug: "pilot-slug"`) || !strings.Contains(workflowText, "max_concurrent_agents: 2") {
+		t.Fatalf("bad workflow text:\n%s", workflowText)
+	}
+	if _, err := os.Stat(output); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("dry-run should not write output, stat err=%v", err)
+	}
+}
+
+func TestMCPWorkflowInitRequiresConfirmForLiveWrite(t *testing.T) {
+	targetRoot := t.TempDir()
+	output := filepath.Join(t.TempDir(), "WORKFLOW.md")
+
+	result := callServiceMCPTool(t, "symphony_workflow_init", map[string]any{
+		"target_root":  targetRoot,
+		"output":       output,
+		"project_slug": "pilot-slug",
+		"dry_run":      false,
+	})
+
+	if result["error"] != "confirm_required" {
+		t.Fatalf("expected confirm_required error, got %#v", result)
+	}
+	if _, err := os.Stat(output); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("unconfirmed live write should not create output, stat err=%v", err)
+	}
+}
+
+func TestMCPWorkflowInitWritesAfterConfirm(t *testing.T) {
+	targetRoot := t.TempDir()
+	output := filepath.Join(t.TempDir(), "WORKFLOW.md")
+
+	result := callServiceMCPTool(t, "symphony_workflow_init", map[string]any{
+		"target_root":  targetRoot,
+		"output":       output,
+		"project_slug": "pilot-slug",
+		"team_key":     "JH",
+		"port":         4013,
+		"concurrency":  1,
+		"dry_run":      false,
+		"confirm":      true,
+	})
+
+	if result["written"] != true || result["dry_run"] != false {
+		t.Fatalf("bad live write result: %#v", result)
+	}
+	got, err := os.ReadFile(output)
+	if err != nil {
+		t.Fatalf("read workflow output: %v", err)
+	}
+	if !strings.Contains(string(got), `project_slug: "pilot-slug"`) || !strings.Contains(string(got), "port: 4013") {
+		t.Fatalf("bad written workflow:\n%s", got)
+	}
+}
+
+func TestMCPWorkflowInitRejectsMissingTargetRoot(t *testing.T) {
+	output := filepath.Join(t.TempDir(), "WORKFLOW.md")
+
+	result := callServiceMCPTool(t, "symphony_workflow_init", map[string]any{
+		"target_root":  filepath.Join(t.TempDir(), "missing"),
+		"output":       output,
+		"project_slug": "pilot-slug",
+	})
+
+	if result["error"] != "target_root_not_directory" {
+		t.Fatalf("expected target_root_not_directory error, got %#v", result)
+	}
+	if _, err := os.Stat(output); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("invalid target root should not write output, stat err=%v", err)
 	}
 }
 
