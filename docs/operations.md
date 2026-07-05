@@ -19,6 +19,20 @@ Use the first local run for exactly one low-risk Linear issue before widening th
    `http://127.0.0.1:4000/api/v1/state` while the issue runs.
 6. Stop after that issue reports its change summary and verification result.
 
+## Parallel Dashboard State Checklist
+
+During a parallel Symphony run, keep the loopback dashboard and JSON state open and check:
+
+1. `Running` count matches the number of active worker sessions expected from the configured
+   concurrency limit.
+2. Each running issue has one row with the expected issue identifier, session ID, and isolated
+   workspace path.
+3. `Retrying` count and rows are empty unless a retry is expected; if present, each row has a clear
+   attempt number, due time, and error.
+4. `/api/v1/state` shows the same `counts`, `running`, and `retrying` state as the HTML dashboard.
+5. Finished, blocked, or cancelled issues disappear from `running` after a refresh, and no stale
+   workspace/session row remains for a completed worker.
+
 ## Linear Board Verification
 
 Before a Symphony pilot, verify the Linear control-plane view without creating or editing Linear
