@@ -23,3 +23,15 @@ Use this checklist after a parallel Symphony run before applying worker output t
 - Resolve overlapping edits in the target repo deliberately before applying another worker's patch.
 - Apply only reviewed patches, then rerun the target repo verification commands from the acceptance criteria.
 - Record the applied workers, skipped workers, verification results, and any follow-up blockers in the pilot summary.
+
+## Three-Issue Queue Checklist
+
+Use this checklist to validate a manual pilot where three ready issues are queued, two workers run immediately, and the third waits for capacity.
+
+- Prepare three low-risk issues with `codex-ready` and `symphony` labels, clear acceptance criteria, and no credential or user-input dependencies.
+- Confirm the run is limited to two concurrent workers before dispatching the three-issue queue.
+- Observe `/api/v1/state` after dispatch and record `counts.running`, each active `issue.identifier`, and each worker `phase`.
+- Confirm exactly two workers are running while the third issue remains queued or pending for capacity.
+- Let one worker finish or fail, then confirm the waiting issue starts only after capacity is available.
+- If the waiting issue does not start, record the observed `phase`, retry the queue dispatch or worker start, and capture the new `/api/v1/state` values.
+- Mark the pilot valid only after recording the two-running/one-waiting behavior, the retrying outcome if needed, and each worker's final verification result.

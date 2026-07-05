@@ -22,6 +22,21 @@ Use low-risk Linear issues for local pilot runs before widening the scope.
    `http://127.0.0.1:4000/api/v1/state` while the issue runs.
 6. Stop after that issue reports its change summary and verification result.
 
+## Manual State API Checklist
+
+During a manual pilot, refresh `http://127.0.0.1:4000/api/v1/state` and check:
+
+1. `counts.running` matches the number of active worker sessions you expect.
+2. Each `running` row has the expected `issue.identifier`.
+3. Each running row's `phase` is one of `starting`, `running`, or `finalizing`, and matches the
+   worker's observed progress.
+4. Each running row has the expected isolated `workspace` path, such as
+   `$HOME/symphony-workspaces/<issue-key>`.
+5. `retrying` is empty unless a retry is expected; if present, each row has the issue identifier,
+   attempt, due time, and error needed to decide whether to wait or intervene.
+6. After the worker finishes, refresh again and confirm `counts.running` drops and no stale
+   workspace path remains in `running`.
+
 ## Parallel Dashboard State Checklist
 
 During a parallel Symphony run, keep the loopback dashboard and JSON state open and check:
