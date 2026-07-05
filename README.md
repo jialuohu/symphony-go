@@ -13,6 +13,9 @@ This is an early V1 implementation intended for local pilot use in trusted repos
 the upstream Symphony SPEC core and includes the optional HTTP status surface, `linear_graphql`
 client-side tool, and SSH worker pool.
 
+See [docs/readiness.md](docs/readiness.md) for the V1 readiness matrix, live-pilot evidence, and
+known limits.
+
 ## Requirements
 
 - Go 1.26+
