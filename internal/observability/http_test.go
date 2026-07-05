@@ -51,7 +51,11 @@ func TestStateEndpointUsesSnakeCaseIssueJSON(t *testing.T) {
 	if !strings.Contains(raw, `"identifier":"ABC-1"`) ||
 		!strings.Contains(raw, `"blocked_by":[`) ||
 		!strings.Contains(raw, `"created_at":"`) ||
-		!strings.Contains(raw, `"phase":"running"`) {
+		!strings.Contains(raw, `"phase":"running"`) ||
+		!strings.Contains(raw, `"seconds_running":120`) ||
+		!strings.Contains(raw, `"seconds_since_last_event":30`) ||
+		!strings.Contains(raw, `"last_event":"item/completed"`) ||
+		!strings.Contains(raw, `"possibly_stalled":true`) {
 		t.Fatalf("state JSON missing expected snake_case fields:\n%s", raw)
 	}
 	if strings.Contains(raw, `"Identifier"`) ||
@@ -61,7 +65,7 @@ func TestStateEndpointUsesSnakeCaseIssueJSON(t *testing.T) {
 	}
 }
 
-func TestDashboardShowsRunningPhase(t *testing.T) {
+func TestDashboardShowsRunningActivityAgesAndStaleStatus(t *testing.T) {
 	server := httptest.NewServer(NewHandler(&fakeProvider{snapshot: sampleSnapshot()}))
 	defer server.Close()
 
@@ -75,8 +79,22 @@ func TestDashboardShowsRunningPhase(t *testing.T) {
 		t.Fatal(err)
 	}
 	html := string(body)
-	if !strings.Contains(html, "<th>Phase</th>") || !strings.Contains(html, "<td>running</td>") {
-		t.Fatalf("dashboard missing phase column/value:\n%s", html)
+	want := []string{
+		"<th>Phase</th>",
+		"<th>Runtime</th>",
+		"<th>Idle</th>",
+		"<th>Last event</th>",
+		"<th>Stale</th>",
+		"<td>running</td>",
+		"<td>120s</td>",
+		"<td>30s</td>",
+		"<td>item/completed</td>",
+		"<td>stale</td>",
+	}
+	for _, fragment := range want {
+		if !strings.Contains(html, fragment) {
+			t.Fatalf("dashboard missing %q:\n%s", fragment, html)
+		}
 	}
 }
 
@@ -134,9 +152,15 @@ func sampleSnapshot() orchestrator.Snapshot {
 				BlockedBy:  []domain.BlockerRef{{ID: "0", Identifier: "ABC-0", State: "Done"}},
 				CreatedAt:  &now,
 			},
-			SessionID: "s",
-			Workspace: "/tmp/ws",
-			Phase:     "running",
+			SessionID:             "s",
+			Workspace:             "/tmp/ws",
+			Phase:                 "running",
+			StartedAt:             now.Add(-2 * time.Minute),
+			LastEventAt:           now.Add(-30 * time.Second),
+			SecondsRunning:        120,
+			SecondsSinceLastEvent: 30,
+			LastEvent:             "item/completed",
+			PossiblyStalled:       true,
 		}},
 	}
 }

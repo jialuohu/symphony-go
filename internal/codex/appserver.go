@@ -22,10 +22,11 @@ type Config struct {
 }
 
 type RunRequest struct {
-	Workspace  string
-	Prompt     string
-	Codex      config.CodexConfig
-	OnActivity func()
+	Workspace       string
+	Prompt          string
+	Codex           config.CodexConfig
+	OnActivity      func()
+	OnActivityLabel func(string)
 }
 
 type RunResult struct {
@@ -96,10 +97,11 @@ func (c *Client) Run(ctx context.Context, req RunRequest) (RunResult, error) {
 	}()
 
 	session := &jsonlSession{
-		stdin:       stdin,
-		scanner:     newScanner(stdout),
-		toolHandler: c.cfg.ToolHandler,
-		onActivity:  req.OnActivity,
+		stdin:           stdin,
+		scanner:         newScanner(stdout),
+		toolHandler:     c.cfg.ToolHandler,
+		onActivity:      req.OnActivity,
+		onActivityLabel: req.OnActivityLabel,
 	}
 
 	if _, err := session.request(ctx, "initialize", map[string]any{
@@ -188,12 +190,13 @@ func sandboxPolicyType(value string) string {
 }
 
 type jsonlSession struct {
-	stdin       io.Writer
-	scanner     *bufio.Scanner
-	toolHandler ToolHandler
-	onActivity  func()
-	nextID      int64
-	mu          sync.Mutex
+	stdin           io.Writer
+	scanner         *bufio.Scanner
+	toolHandler     ToolHandler
+	onActivity      func()
+	onActivityLabel func(string)
+	nextID          int64
+	mu              sync.Mutex
 }
 
 func (s *jsonlSession) request(ctx context.Context, method string, params map[string]any) (map[string]any, error) {
@@ -373,11 +376,24 @@ func (s *jsonlSession) read(ctx context.Context) (map[string]any, error) {
 	case <-ctx.Done():
 		return nil, fmt.Errorf("turn_timeout: %w", ctx.Err())
 	case result := <-ch:
+		if result.err == nil && result.msg != nil && s.onActivityLabel != nil {
+			s.onActivityLabel(activityLabel(result.msg))
+		}
 		if result.err == nil && result.msg != nil && s.onActivity != nil {
 			s.onActivity()
 		}
 		return result.msg, result.err
 	}
+}
+
+func activityLabel(msg map[string]any) string {
+	if method, _ := msg["method"].(string); strings.TrimSpace(method) != "" {
+		return method
+	}
+	if _, ok := msg["id"]; ok {
+		return "response"
+	}
+	return "message"
 }
 
 func newScanner(r io.Reader) *bufio.Scanner {

@@ -31,9 +31,9 @@ func TestRunnerRendersPromptAndInvokesCodex(t *testing.T) {
 func TestRunnerForwardsActivityCallbackToCodex(t *testing.T) {
 	client := &fakeCodex{}
 	runner := New("Issue {{ issue.identifier }} attempt {{ attempt }}", config.CodexConfig{}, client)
-	called := 0
-	result, err := runner.RunWithActivity(context.Background(), domain.Issue{Identifier: "ABC-1", Title: "Title"}, workspace.Workspace{Path: t.TempDir()}, 3, func() {
-		called++
+	var gotLabel string
+	result, err := runner.RunWithActivity(context.Background(), domain.Issue{Identifier: "ABC-1", Title: "Title"}, workspace.Workspace{Path: t.TempDir()}, 3, func(label string) {
+		gotLabel = label
 	})
 	if err != nil {
 		t.Fatalf("RunWithActivity returned error: %v", err)
@@ -44,12 +44,12 @@ func TestRunnerForwardsActivityCallbackToCodex(t *testing.T) {
 	if result.SessionID != "s" {
 		t.Fatalf("bad result: %#v", result)
 	}
-	if client.onActivity == nil {
+	if client.onActivityLabel == nil {
 		t.Fatal("activity callback was not forwarded to Codex")
 	}
-	client.onActivity()
-	if called != 1 {
-		t.Fatalf("activity callback was not preserved, called %d times", called)
+	client.onActivityLabel("item/completed")
+	if gotLabel != "item/completed" {
+		t.Fatalf("activity callback label = %q, want item/completed", gotLabel)
 	}
 }
 
@@ -89,14 +89,14 @@ func TestRunnerPreservesPreferredSSHHostForIssue(t *testing.T) {
 }
 
 type fakeCodex struct {
-	prompt     string
-	command    string
-	onActivity func()
+	prompt          string
+	command         string
+	onActivityLabel func(string)
 }
 
 func (f *fakeCodex) Run(ctx context.Context, req codex.RunRequest) (codex.RunResult, error) {
 	f.prompt = req.Prompt
 	f.command = req.Codex.Command
-	f.onActivity = req.OnActivity
+	f.onActivityLabel = req.OnActivityLabel
 	return codex.RunResult{SessionID: "s", ThreadID: "t", TurnID: "u", TurnCount: 1}, nil
 }

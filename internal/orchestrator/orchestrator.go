@@ -23,6 +23,10 @@ type activityRunner interface {
 	RunWithActivity(context.Context, domain.Issue, workspace.Workspace, int, func()) (RunResult, error)
 }
 
+type labeledActivityRunner interface {
+	RunWithActivity(context.Context, domain.Issue, workspace.Workspace, int, func(string)) (RunResult, error)
+}
+
 type HandoffPublisher interface {
 	Publish(context.Context, domain.Issue, workspace.Workspace, RunResult) error
 }
@@ -66,6 +70,7 @@ type runningRun struct {
 	cancel      context.CancelFunc
 	startedAt   time.Time
 	lastEventAt time.Time
+	lastEvent   string
 	phase       string
 	finalizing  bool
 	attempt     int
@@ -356,23 +361,37 @@ func (o *Orchestrator) Reconcile(ctx context.Context) error {
 func (o *Orchestrator) Snapshot() Snapshot {
 	o.mu.Lock()
 	defer o.mu.Unlock()
+	now := time.Now().UTC()
 	running := make([]domain.RunningEntry, 0, len(o.running))
 	for _, run := range o.running {
 		lastEventAt := run.lastEventAt
 		if lastEventAt.IsZero() {
 			lastEventAt = run.startedAt
 		}
+		lastEvent := strings.TrimSpace(run.lastEvent)
+		if lastEvent == "" {
+			lastEvent = "started"
+		}
+		secondsSinceLastEvent := elapsedSecondsSince(now, lastEventAt)
+		possiblyStalled := false
+		if o.cfg.Codex.StallTimeout > 0 && !lastEventAt.IsZero() {
+			possiblyStalled = !now.Before(lastEventAt.Add(o.cfg.Codex.StallTimeout))
+		}
 		running = append(running, domain.RunningEntry{
-			Issue:       run.issue,
-			SessionID:   run.sessionID,
-			ThreadID:    run.threadID,
-			TurnID:      run.turnID,
-			Workspace:   run.workspace.Path,
-			State:       run.issue.State,
-			Phase:       run.phase,
-			TurnCount:   run.turnCount,
-			StartedAt:   run.startedAt,
-			LastEventAt: lastEventAt,
+			Issue:                 run.issue,
+			SessionID:             run.sessionID,
+			ThreadID:              run.threadID,
+			TurnID:                run.turnID,
+			Workspace:             run.workspace.Path,
+			State:                 run.issue.State,
+			Phase:                 run.phase,
+			TurnCount:             run.turnCount,
+			StartedAt:             run.startedAt,
+			LastEventAt:           lastEventAt,
+			SecondsRunning:        elapsedSecondsSince(now, run.startedAt),
+			SecondsSinceLastEvent: secondsSinceLastEvent,
+			LastEvent:             lastEvent,
+			PossiblyStalled:       possiblyStalled,
 		})
 	}
 	retrying := make([]domain.RetryEntry, 0, len(o.retrying))
@@ -381,7 +400,7 @@ func (o *Orchestrator) Snapshot() Snapshot {
 	}
 	sort.Slice(retrying, func(i, j int) bool { return retrying[i].DueAt.Before(retrying[j].DueAt) })
 	return Snapshot{
-		GeneratedAt: time.Now().UTC(),
+		GeneratedAt: now,
 		Running:     running,
 		Retrying:    retrying,
 		Counts:      map[string]int{"running": len(running), "retrying": len(retrying)},
@@ -431,7 +450,7 @@ func (o *Orchestrator) startRun(parent context.Context, issue domain.Issue, atte
 	}
 	ctx, cancel := context.WithCancel(parent)
 	startedAt := time.Now().UTC()
-	run := runningRun{issue: issue, workspace: ws, cancel: cancel, startedAt: startedAt, lastEventAt: startedAt, phase: "starting", attempt: attempt}
+	run := runningRun{issue: issue, workspace: ws, cancel: cancel, startedAt: startedAt, lastEventAt: startedAt, lastEvent: "started", phase: "starting", attempt: attempt}
 	o.mu.Lock()
 	o.running[issue.ID] = run
 	o.claimed[issue.ID] = true
@@ -451,10 +470,13 @@ func (o *Orchestrator) startRun(parent context.Context, issue domain.Issue, atte
 
 func (o *Orchestrator) runWorker(ctx context.Context, issue domain.Issue, ws workspace.Workspace, attempt int) {
 	o.setRunPhase(issue.ID, "running")
-	onActivity := func() { o.recordRunActivity(issue.ID) }
+	onActivity := func() { o.recordRunActivity(issue.ID, "activity") }
+	onLabeledActivity := func(label string) { o.recordRunActivity(issue.ID, label) }
 	var result RunResult
 	var err error
-	if runner, ok := o.runner.(activityRunner); ok {
+	if runner, ok := o.runner.(labeledActivityRunner); ok {
+		result, err = runner.RunWithActivity(ctx, issue, ws, attempt, onLabeledActivity)
+	} else if runner, ok := o.runner.(activityRunner); ok {
 		result, err = runner.RunWithActivity(ctx, issue, ws, attempt, onActivity)
 	} else {
 		result, err = o.runner.Run(ctx, issue, ws, attempt)
@@ -547,7 +569,7 @@ func (o *Orchestrator) setRunPhase(issueID, phase string) {
 	_ = o.saveState(context.Background())
 }
 
-func (o *Orchestrator) recordRunActivity(issueID string) {
+func (o *Orchestrator) recordRunActivity(issueID, label string) {
 	o.mu.Lock()
 	run, ok := o.running[issueID]
 	if !ok {
@@ -555,8 +577,18 @@ func (o *Orchestrator) recordRunActivity(issueID string) {
 		return
 	}
 	run.lastEventAt = time.Now().UTC()
+	if label = strings.TrimSpace(label); label != "" {
+		run.lastEvent = label
+	}
 	o.running[issueID] = run
 	o.mu.Unlock()
+}
+
+func elapsedSecondsSince(now, since time.Time) int64 {
+	if since.IsZero() || now.Before(since) {
+		return 0
+	}
+	return int64(now.Sub(since).Seconds())
 }
 
 func (o *Orchestrator) saveState(ctx context.Context) error {

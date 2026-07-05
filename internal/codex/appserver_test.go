@@ -6,7 +6,6 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"sync/atomic"
 	"testing"
 	"time"
 
@@ -115,7 +114,7 @@ for line in sys.stdin:
 	}
 }
 
-func TestRunCallsActivityCallbackForEveryValidServerMessage(t *testing.T) {
+func TestRunCallsActivityCallbackWithServerMessageLabels(t *testing.T) {
 	fake := writeFakeAppServer(t, `
 import json, sys
 for line in sys.stdin:
@@ -133,19 +132,27 @@ for line in sys.stdin:
         print(json.dumps({"method": "item/completed", "params": {"item": {"id": "item_1"}}}), flush=True)
         print(json.dumps({"method": "turn/completed", "params": {"turn": {"id": "turn_1"}, "status": "completed"}}), flush=True)
 `)
-	var activityCount atomic.Int64
+	var activityLabels []string
 	client := NewClient(Config{Command: fake, ReadTimeout: 5 * time.Second, TurnTimeout: 5 * time.Second})
 	_, err := client.Run(context.Background(), RunRequest{
-		Workspace:  t.TempDir(),
-		Prompt:     "do work",
-		Codex:      defaultCodexConfig(),
-		OnActivity: func() { activityCount.Add(1) },
+		Workspace: t.TempDir(),
+		Prompt:    "do work",
+		Codex:     defaultCodexConfig(),
+		OnActivityLabel: func(label string) {
+			activityLabels = append(activityLabels, label)
+		},
 	})
 	if err != nil {
 		t.Fatalf("Run returned error: %v", err)
 	}
-	if got, want := activityCount.Load(), int64(6); got != want {
-		t.Fatalf("activity callback count = %d, want %d", got, want)
+	want := []string{"response", "thread/started", "response", "response", "item/completed", "turn/completed"}
+	if len(activityLabels) != len(want) {
+		t.Fatalf("activity labels = %v, want %v", activityLabels, want)
+	}
+	for i := range want {
+		if activityLabels[i] != want[i] {
+			t.Fatalf("activity labels = %v, want %v", activityLabels, want)
+		}
 	}
 }
 

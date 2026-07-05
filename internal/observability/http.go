@@ -84,8 +84,8 @@ var dashboardTemplate = template.Must(template.New("dashboard").Parse(`<!doctype
   <h1>Symphony</h1>
   <p>Running: {{ index .Counts "running" }} · Retrying: {{ index .Counts "retrying" }}</p>
   <h2>Running</h2>
-  <table><thead><tr><th>Issue</th><th>Phase</th><th>Session</th><th>Workspace</th></tr></thead><tbody>
-  {{ range .Running }}<tr><td>{{ if .Issue.URL }}<a href="{{ .Issue.URL }}">{{ .Issue.Identifier }}</a>{{ else }}{{ .Issue.Identifier }}{{ end }}</td><td>{{ .Phase }}</td><td><code>{{ .SessionID }}</code></td><td><code>{{ .Workspace }}</code></td></tr>{{ end }}
+  <table><thead><tr><th>Issue</th><th>Phase</th><th>Runtime</th><th>Idle</th><th>Last event</th><th>Stale</th><th>Session</th><th>Workspace</th></tr></thead><tbody>
+  {{ range .Running }}<tr><td>{{ if .Issue.URL }}<a href="{{ .Issue.URL }}">{{ .Issue.Identifier }}</a>{{ else }}{{ .Issue.Identifier }}{{ end }}</td><td>{{ .Phase }}</td><td>{{ .SecondsRunning }}s</td><td>{{ .SecondsSinceLastEvent }}s</td><td>{{ .LastEvent }}</td><td>{{ if .PossiblyStalled }}stale{{ else }}active{{ end }}</td><td><code>{{ .SessionID }}</code></td><td><code>{{ .Workspace }}</code></td></tr>{{ end }}
   </tbody></table>
   <h2>Retrying</h2>
   <table><thead><tr><th>Issue</th><th>Attempt</th><th>Due</th><th>Error</th></tr></thead><tbody>

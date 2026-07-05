@@ -170,15 +170,52 @@ func TestWorkerActivityUpdatesRunningLastEventAt(t *testing.T) {
 	initial := snap.Running[0].LastEventAt
 	time.Sleep(20 * time.Millisecond)
 
-	if !runner.emitActivity() {
+	if !runner.emitActivity("item/completed") {
 		t.Fatal("orchestrator did not pass an activity callback to the runner")
 	}
 	eventuallyOrchestrator(t, func() bool {
 		snap := orch.Snapshot()
 		return len(snap.Running) == 1 &&
 			snap.Running[0].Phase == "running" &&
-			snap.Running[0].LastEventAt.After(initial)
+			snap.Running[0].LastEventAt.After(initial) &&
+			snap.Running[0].LastEvent == "item/completed"
 	})
+}
+
+func TestSnapshotReportsRunningActivityAgesAndStallStatus(t *testing.T) {
+	tracker := &fakeTracker{}
+	orch := newTestOrchestratorWithAgent(t, tracker, &recordingRunner{}, config.AgentConfig{MaxConcurrentAgents: 1, MaxRetryBackoff: time.Minute})
+	orch.cfg.Codex.StallTimeout = 2 * time.Second
+	startedAt := time.Now().UTC().Add(-10 * time.Second)
+	lastEventAt := time.Now().UTC().Add(-3 * time.Second)
+	orch.mu.Lock()
+	orch.running["1"] = runningRun{
+		issue:       domain.Issue{ID: "1", Identifier: "ABC-1", State: "Todo"},
+		workspace:   workspace.Workspace{Path: "/tmp/ABC-1"},
+		startedAt:   startedAt,
+		lastEventAt: lastEventAt,
+		lastEvent:   "response",
+		phase:       "running",
+	}
+	orch.mu.Unlock()
+
+	snap := orch.Snapshot()
+	if len(snap.Running) != 1 {
+		t.Fatalf("expected one running row, got %#v", snap.Running)
+	}
+	row := snap.Running[0]
+	if row.SecondsRunning < 9 {
+		t.Fatalf("seconds_running = %d, want at least 9", row.SecondsRunning)
+	}
+	if row.SecondsSinceLastEvent < 2 {
+		t.Fatalf("seconds_since_last_event = %d, want at least 2", row.SecondsSinceLastEvent)
+	}
+	if row.LastEvent != "response" {
+		t.Fatalf("last_event = %q, want response", row.LastEvent)
+	}
+	if !row.PossiblyStalled {
+		t.Fatalf("possibly_stalled = false, want true for idle row: %#v", row)
+	}
 }
 
 func TestWorkerContinuationDoesNotPublishHandoff(t *testing.T) {
@@ -847,7 +884,7 @@ type activityGateRunner struct {
 	started     chan struct{}
 	released    chan struct{}
 	mu          sync.Mutex
-	onActivity  func()
+	onActivity  func(string)
 }
 
 func newActivityGateRunner() *activityGateRunner {
@@ -864,21 +901,21 @@ func (r *activityGateRunner) Run(ctx context.Context, issue domain.Issue, ws wor
 	}
 }
 
-func (r *activityGateRunner) RunWithActivity(ctx context.Context, issue domain.Issue, ws workspace.Workspace, attempt int, onActivity func()) (RunResult, error) {
+func (r *activityGateRunner) RunWithActivity(ctx context.Context, issue domain.Issue, ws workspace.Workspace, attempt int, onActivity func(string)) (RunResult, error) {
 	r.mu.Lock()
 	r.onActivity = onActivity
 	r.mu.Unlock()
 	return r.Run(ctx, issue, ws, attempt)
 }
 
-func (r *activityGateRunner) emitActivity() bool {
+func (r *activityGateRunner) emitActivity(label string) bool {
 	r.mu.Lock()
 	onActivity := r.onActivity
 	r.mu.Unlock()
 	if onActivity == nil {
 		return false
 	}
-	onActivity()
+	onActivity(label)
 	return true
 }
 
