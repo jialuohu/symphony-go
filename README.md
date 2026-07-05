@@ -165,6 +165,37 @@ symphony issue create \
 Workers should not create Linear issues. Codex uses this command while planning a Symphony batch;
 the daemon later picks up only issues that have the configured ready labels and active state.
 
+## Codex MCP Adapter
+
+The MCP adapter is optional. It gives Codex typed tools for planner-side control operations while
+keeping Symphony Go as the backend scheduler and Linear as the dashboard.
+
+```bash
+source $HOME/.config/symphony/env
+symphony mcp
+```
+
+Exposed tools:
+
+- `symphony_create_issue` dry-runs or creates one Symphony-ready Linear issue from a workflow.
+- `symphony_create_issue_batch` dry-runs or creates several issues from one reviewed batch payload.
+- `symphony_state` reads the loopback daemon state API or one issue row.
+- `symphony_refresh` triggers one daemon refresh tick.
+- `symphony_handoff_summary` summarizes selected workspace changes before manual handoff.
+
+Issue creation tools default to `dry_run: true`. Live Linear mutation requires both
+`dry_run: false` and `confirm: true`, so the normal flow remains review the payload first, then
+explicitly create. Workers should not use the MCP adapter to create more Linear issues from inside
+their workspaces.
+
+A local Codex MCP entry can wrap the installed binary and secret file:
+
+```toml
+[mcp_servers.symphony]
+command = "/bin/zsh"
+args = ["-lc", "source $HOME/.config/symphony/env && $HOME/.local/bin/symphony mcp"]
+```
+
 ## Local Smoke Tracker
 
 For tests and disposable local smoke runs, set `tracker.kind: memory` and define explicit issues in

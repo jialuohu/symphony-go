@@ -74,6 +74,29 @@ manifest; do not commit transient manifests.
 5. Add a Linear comment to each issue with workspace path, changed file, verification output,
    commit hash, and push result, then move each issue to `Done`.
 
+## MCP-Assisted Planner Flow
+
+Use `symphony mcp` when Codex has the Symphony MCP server installed and the same work would otherwise
+require repeated shell commands. The MCP server is a planner/operator adapter; it is not the
+scheduler, and it must not be used by workers to create follow-up Linear issues from inside an issue
+workspace.
+
+Recommended Codex tool flow:
+
+1. Call `symphony_create_issue` or `symphony_create_issue_batch` with the workflow path and
+   `dry_run: true` or with `dry_run` omitted.
+2. Review the returned payloads for title, description, state, labels, team key, project slug,
+   acceptance criteria, and verification command.
+3. Call the same tool with `dry_run: false` and `confirm: true` only after the payloads are approved
+   for live Linear creation.
+4. Start or refresh the daemon separately, then use `symphony_state` and `symphony_refresh` for
+   structured monitoring instead of hand-writing `curl` commands.
+5. Use `symphony_handoff_summary` to inspect selected workspace changes before applying a manual
+   handoff with explicit include paths.
+
+Keep the CLI commands in this runbook as the fallback path. If the MCP server is not visible in the
+current Codex thread, use the CLI directly rather than blocking the pilot on MCP setup.
+
 ## Pilot run
 
 Use low-risk Linear issues for local pilot runs before widening the scope.

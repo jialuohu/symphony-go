@@ -178,6 +178,9 @@ func RunMain(args []string) int {
 	if len(args) > 0 && args[0] == "issue" {
 		return runIssue(args[1:])
 	}
+	if len(args) > 0 && args[0] == "mcp" {
+		return runMCP(args[1:])
+	}
 	opts, err := ParseArgs(args)
 	if err != nil {
 		if errors.Is(err, flag.ErrHelp) {
@@ -261,28 +264,10 @@ func runIssueCreate(args []string) int {
 		return 2
 	}
 	if dryRun {
-		payload := map[string]any{
-			"title":        input.Title,
-			"description":  input.Description,
-			"state":        input.State,
-			"labels":       input.Labels,
-			"team_key":     input.TeamKey,
-			"project_slug": cfg.Tracker.ProjectSlug,
-		}
-		_ = json.NewEncoder(os.Stdout).Encode(payload)
+		_ = json.NewEncoder(os.Stdout).Encode(issueCreatePayload(cfg, input))
 		return 0
 	}
-	trackerClient, _, _, err := buildTracker(cfg)
-	if err != nil {
-		fmt.Fprintln(os.Stderr, err)
-		return 1
-	}
-	creator, ok := trackerClient.(tracker.IssueCreator)
-	if !ok {
-		fmt.Fprintf(os.Stderr, "tracker_does_not_support_issue_create: %s\n", cfg.Tracker.Kind)
-		return 1
-	}
-	issue, err := creator.CreateIssue(context.Background(), input)
+	issue, err := createIssue(context.Background(), cfg, input)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		return 1

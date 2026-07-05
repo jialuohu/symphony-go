@@ -34,6 +34,7 @@ e2e validation.
 | Manual handoff | Yes | Yes | Yes | Default for solo-maintainer operation. |
 | GitHub draft PR handoff | Yes | Yes | Yes | Opt-in only; draft PR, Linear comment, and review-state transition are covered. |
 | HTTP observability | Yes | Yes | Yes | Loopback dashboard and `/api/v1/state` expose snake_case issue fields and worker phases. |
+| Codex MCP adapter | Yes | Yes | No | Optional stdio MCP server exposes issue creation, daemon state/refresh, and handoff summary tools; live Codex MCP visibility still needs a local install smoke. |
 | SSH workers | Yes | Yes | No | Pilot-only until disposable Docker or real-host e2e is available; local execution remains the default ready path. |
 | CI gates | Yes | N/A | Yes | GitHub Actions `CI` runs `make verify` on pushes to `main` and pull requests. |
 | Local packaging/install | Yes | N/A | Yes | `make verify`, `make install-local`, and installed CLI help smoke are verified locally. |
@@ -54,6 +55,8 @@ Before declaring V1 ready, confirm:
 - CLI-created batch orchestration has evidence for the full loop before it is used for a larger
   Linear batch: reviewed issue payloads, live issue keys, daemon pickup, worker isolation, scoped
   handoff, final verification, and clean terminal scheduler state.
+- Codex MCP adapter has local install and in-thread visibility evidence before it replaces CLI
+  commands in a live pilot.
 - Operational limits are explicit: one daemon per Linear scope/logs root, observability-only
   dashboard, and SSH workers pilot-only until e2e evidence exists.
 
@@ -63,6 +66,8 @@ Before declaring V1 ready, confirm:
 - Restart recovery retries interrupted active workers; it does not resume old Codex processes.
 - The dashboard is observability-only.
 - Planner-side issue creation is a controlled CLI path, not worker autonomy.
+- MCP is a thin planner/operator adapter over the existing CLI/backend; it is not a distributed
+  scheduler or worker runtime.
 - PR handoff is draft-only and does not auto-merge or move issues to `Done`.
 - SSH workers remain pilot-only until e2e evidence is recorded here.
 
