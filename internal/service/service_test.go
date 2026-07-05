@@ -1,12 +1,19 @@
 package service
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/jialuohu/symphony-go/internal/config"
+	"github.com/jialuohu/symphony-go/internal/domain"
+	"github.com/jialuohu/symphony-go/internal/orchestrator"
+	"github.com/jialuohu/symphony-go/internal/workspace"
 )
 
 func TestParseArgsUsesDefaultWorkflow(t *testing.T) {
@@ -59,6 +66,105 @@ func TestRunMainHandoffAppliesSelectedFile(t *testing.T) {
 	}
 	if got := readServiceFile(t, target, "internal/codex/appserver.go"); got != "new protocol fix\n" {
 		t.Fatalf("unselected stale file was copied, got %q", got)
+	}
+}
+
+func TestServiceHandoffPublisherCreatesPRCommentAndMovesToReview(t *testing.T) {
+	target := t.TempDir()
+	worker := t.TempDir()
+	writeServiceFile(t, target, "docs/operations.md", "old\n")
+	writeServiceFile(t, worker, "docs/operations.md", "new\n")
+	runner := &serviceFakeCommandRunner{t: t, remote: "https://github.com/jialuohu/symphony-go.git", prURL: "https://github.com/jialuohu/symphony-go/pull/22"}
+	writer := &fakeTrackerWriter{}
+	publisher := serviceHandoffPublisher{
+		cfg: config.HandoffConfig{
+			Mode:       "github_pr",
+			TargetRoot: target,
+			Include:    []string{"docs/operations.md"},
+			GitHub: config.GitHubHandoffConfig{
+				BaseBranch:   "main",
+				BranchPrefix: "symphony",
+				Draft:        true,
+			},
+			Linear: config.LinearHandoffConfig{ReviewState: "In Review"},
+		},
+		writer: writer,
+		runner: runner,
+	}
+
+	err := publisher.Publish(context.Background(),
+		domain.Issue{ID: "issue-22", Identifier: "ABC-22", Title: "Document PR handoff", URL: "https://linear.app/issue/ABC-22"},
+		workspace.Workspace{Path: worker},
+		orchestrator.RunResult{SessionID: "sess", ThreadID: "thr", TurnID: "turn", TurnCount: 1},
+	)
+	if err != nil {
+		t.Fatalf("Publish returned error: %v", err)
+	}
+	if writer.commentIssueID != "issue-22" || !strings.Contains(writer.commentBody, "https://github.com/jialuohu/symphony-go/pull/22") || !strings.Contains(writer.commentBody, "docs/operations.md") || !strings.Contains(writer.commentBody, "session=sess") {
+		t.Fatalf("bad Linear comment: issue=%q body=%q", writer.commentIssueID, writer.commentBody)
+	}
+	if writer.moveIssueID != "issue-22" || writer.moveState != "In Review" {
+		t.Fatalf("bad Linear state move: issue=%q state=%q", writer.moveIssueID, writer.moveState)
+	}
+}
+
+func TestServiceHandoffPublisherDoesNotCommentWhenStateMoveFails(t *testing.T) {
+	target := t.TempDir()
+	worker := t.TempDir()
+	writeServiceFile(t, target, "docs/operations.md", "old\n")
+	writeServiceFile(t, worker, "docs/operations.md", "new\n")
+	runner := &serviceFakeCommandRunner{t: t, remote: "https://github.com/jialuohu/symphony-go.git", prURL: "https://github.com/jialuohu/symphony-go/pull/24"}
+	writer := &fakeTrackerWriter{moveErr: errors.New("state unavailable")}
+	publisher := serviceHandoffPublisher{
+		cfg: config.HandoffConfig{
+			Mode:       "github_pr",
+			TargetRoot: target,
+			Include:    []string{"docs/operations.md"},
+			GitHub:     config.GitHubHandoffConfig{BaseBranch: "main", BranchPrefix: "symphony", Draft: true},
+			Linear:     config.LinearHandoffConfig{ReviewState: "In Review"},
+		},
+		writer: writer,
+		runner: runner,
+	}
+
+	err := publisher.Publish(context.Background(),
+		domain.Issue{ID: "issue-24", Identifier: "ABC-24", Title: "State failure"},
+		workspace.Workspace{Path: worker},
+		orchestrator.RunResult{SessionID: "sess", ThreadID: "thr", TurnID: "turn", TurnCount: 1},
+	)
+	if err == nil {
+		t.Fatal("expected state move error")
+	}
+	if writer.commentIssueID != "" || writer.commentBody != "" {
+		t.Fatalf("comment should not be written after state failure: %#v", writer)
+	}
+}
+
+func TestRunMainHandoffPRCreatesReviewPR(t *testing.T) {
+	target := t.TempDir()
+	worker := t.TempDir()
+	writeServiceFile(t, target, "docs/operations.md", "old\n")
+	writeServiceFile(t, worker, "docs/operations.md", "new\n")
+	bin := t.TempDir()
+	logPath := filepath.Join(t.TempDir(), "commands.log")
+	writeFakeGitHubCommands(t, bin, logPath)
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+
+	code := RunMain([]string{
+		"handoff",
+		"--workspace", worker,
+		"--target", target,
+		"--include", "docs/operations.md",
+		"--pr",
+		"--issue-key", "ABC-23",
+		"--issue-title", "Document CLI PR handoff",
+	})
+	if code != 0 {
+		t.Fatalf("RunMain returned %d", code)
+	}
+	log := readServiceFile(t, filepath.Dir(logPath), filepath.Base(logPath))
+	if !strings.Contains(log, "gh pr create") || !strings.Contains(log, "--draft") || !strings.Contains(log, "symphony/abc-23-document-cli-pr-handoff") {
+		t.Fatalf("fake gh/git log missing PR creation evidence:\n%s", log)
 	}
 }
 
@@ -187,4 +293,64 @@ func readServiceFile(t *testing.T, root, rel string) string {
 		t.Fatal(err)
 	}
 	return string(body)
+}
+
+type fakeTrackerWriter struct {
+	commentIssueID string
+	commentBody    string
+	moveIssueID    string
+	moveState      string
+	moveErr        error
+}
+
+func (w *fakeTrackerWriter) AddComment(_ context.Context, issueID, body string) error {
+	w.commentIssueID = issueID
+	w.commentBody = body
+	return nil
+}
+
+func (w *fakeTrackerWriter) MoveIssueToState(_ context.Context, issueID, state string) error {
+	w.moveIssueID = issueID
+	w.moveState = state
+	return w.moveErr
+}
+
+type serviceFakeCommandRunner struct {
+	t      *testing.T
+	remote string
+	prURL  string
+}
+
+func (r *serviceFakeCommandRunner) Run(_ context.Context, dir, name string, args ...string) (string, error) {
+	if name == "git" && len(args) >= 3 && args[0] == "config" {
+		return r.remote, nil
+	}
+	if name == "git" && len(args) >= 5 && args[0] == "clone" {
+		if err := os.MkdirAll(args[len(args)-1], 0o755); err != nil {
+			r.t.Fatal(err)
+		}
+		return "", nil
+	}
+	if name == "gh" && len(args) >= 2 && args[0] == "pr" && args[1] == "list" {
+		return "", nil
+	}
+	if name == "gh" && len(args) >= 2 && args[0] == "pr" && args[1] == "create" {
+		return r.prURL + "\n", nil
+	}
+	_ = dir
+	return "", nil
+}
+
+func writeFakeGitHubCommands(t *testing.T, bin, logPath string) {
+	t.Helper()
+	gitPath := filepath.Join(bin, "git")
+	ghPath := filepath.Join(bin, "gh")
+	gitScript := "#!/bin/sh\nprintf 'git %s\\n' \"$*\" >> " + shellQuote(logPath) + "\nif [ \"$1\" = \"config\" ]; then echo https://github.com/jialuohu/symphony-go.git; exit 0; fi\nif [ \"$1\" = \"clone\" ]; then eval \"dest=\\${$#}\"; mkdir -p \"$dest\"; exit 0; fi\nexit 0\n"
+	ghScript := "#!/bin/sh\nprintf 'gh %s\\n' \"$*\" >> " + shellQuote(logPath) + "\nif [ \"$1\" = \"pr\" ] && [ \"$2\" = \"list\" ]; then exit 0; fi\nif [ \"$1\" = \"pr\" ] && [ \"$2\" = \"create\" ]; then echo https://github.com/jialuohu/symphony-go/pull/23; exit 0; fi\nexit 0\n"
+	if err := os.WriteFile(gitPath, []byte(gitScript), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(ghPath, []byte(ghScript), 0o755); err != nil {
+		t.Fatal(err)
+	}
 }

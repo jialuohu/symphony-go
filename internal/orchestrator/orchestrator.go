@@ -2,6 +2,7 @@ package orchestrator
 
 import (
 	"context"
+	"fmt"
 	"sort"
 	"strings"
 	"sync"
@@ -15,6 +16,10 @@ import (
 
 type Runner interface {
 	Run(context.Context, domain.Issue, workspace.Workspace, int) (RunResult, error)
+}
+
+type HandoffPublisher interface {
+	Publish(context.Context, domain.Issue, workspace.Workspace, RunResult) error
 }
 
 type RunResult struct {
@@ -38,6 +43,7 @@ type Orchestrator struct {
 	tracker   tracker.Client
 	workspace *workspace.Manager
 	runner    Runner
+	publisher HandoffPublisher
 
 	mu            sync.Mutex
 	running       map[string]runningRun
@@ -59,8 +65,16 @@ type runningRun struct {
 	turnCount int
 }
 
-func New(cfg config.ServiceConfig, tracker tracker.Client, workspace *workspace.Manager, runner Runner) *Orchestrator {
-	return &Orchestrator{
+type Option func(*Orchestrator)
+
+func WithHandoffPublisher(publisher HandoffPublisher) Option {
+	return func(o *Orchestrator) {
+		o.publisher = publisher
+	}
+}
+
+func New(cfg config.ServiceConfig, tracker tracker.Client, workspace *workspace.Manager, runner Runner, opts ...Option) *Orchestrator {
+	orch := &Orchestrator{
 		cfg:         cfg,
 		tracker:     tracker,
 		workspace:   workspace,
@@ -71,6 +85,10 @@ func New(cfg config.ServiceConfig, tracker tracker.Client, workspace *workspace.
 		retrying:    map[string]domain.RetryEntry{},
 		retryIssues: map[string]domain.Issue{},
 	}
+	for _, opt := range opts {
+		opt(orch)
+	}
+	return orch
 }
 
 func (o *Orchestrator) Tick(ctx context.Context) error {
@@ -281,6 +299,12 @@ func (o *Orchestrator) startRun(parent context.Context, issue domain.Issue, atte
 func (o *Orchestrator) runWorker(ctx context.Context, issue domain.Issue, ws workspace.Workspace, attempt int) {
 	result, err := o.runner.Run(ctx, issue, ws, attempt)
 	_ = o.workspace.AfterRun(ws)
+	final := o.isFinalAttempt(attempt)
+	if err == nil && final && o.publisher != nil {
+		if publishErr := o.publisher.Publish(ctx, issue, ws, result); publishErr != nil {
+			err = fmt.Errorf("handoff_failed: %w", publishErr)
+		}
+	}
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	run := o.running[issue.ID]
@@ -302,12 +326,12 @@ func (o *Orchestrator) runWorker(ctx context.Context, issue domain.Issue, ws wor
 		return
 	}
 	o.completed[issue.ID] = true
-	nextAttempt := attempt + 1
-	if o.cfg.Agent.MaxTurns > 0 && nextAttempt >= o.cfg.Agent.MaxTurns {
+	if final {
 		delete(o.retrying, issue.ID)
 		delete(o.retryIssues, issue.ID)
 		return
 	}
+	nextAttempt := attempt + 1
 	o.retrying[issue.ID] = domain.RetryEntry{
 		IssueID:    issue.ID,
 		Identifier: issue.Identifier,
@@ -316,6 +340,14 @@ func (o *Orchestrator) runWorker(ctx context.Context, issue domain.Issue, ws wor
 		Error:      "continuation",
 	}
 	o.retryIssues[issue.ID] = issue
+}
+
+func (o *Orchestrator) isFinalAttempt(attempt int) bool {
+	maxTurns := o.cfg.Agent.MaxTurns
+	if maxTurns <= 0 {
+		return true
+	}
+	return attempt+1 >= maxTurns
 }
 
 func (o *Orchestrator) retryBackoff(attempt int) time.Duration {

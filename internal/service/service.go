@@ -13,6 +13,7 @@ import (
 	"github.com/jialuohu/symphony-go/internal/agent"
 	"github.com/jialuohu/symphony-go/internal/codex"
 	"github.com/jialuohu/symphony-go/internal/config"
+	"github.com/jialuohu/symphony-go/internal/domain"
 	"github.com/jialuohu/symphony-go/internal/handoff"
 	"github.com/jialuohu/symphony-go/internal/observability"
 	"github.com/jialuohu/symphony-go/internal/orchestrator"
@@ -69,7 +70,7 @@ func Build(opts Options) (*App, error) {
 	if opts.Port >= 0 {
 		cfg.Server.Port = opts.Port
 	}
-	trackerClient, tool, err := buildTracker(cfg)
+	trackerClient, tool, writer, err := buildTracker(cfg)
 	if err != nil {
 		return nil, err
 	}
@@ -85,19 +86,27 @@ func Build(opts Options) (*App, error) {
 	}
 	agentRunner := agent.New(def.PromptTemplate, cfg.Codex, codexClient, agentOptions...)
 	workspaceManager := workspace.NewManager(cfg.Workspace, cfg.Hooks)
-	orch := orchestrator.New(cfg, trackerClient, workspaceManager, agentRunner)
+	orchOptions := []orchestrator.Option{}
+	if cfg.Handoff.Mode == "github_pr" {
+		orchOptions = append(orchOptions, orchestrator.WithHandoffPublisher(serviceHandoffPublisher{
+			cfg:    cfg.Handoff,
+			writer: writer,
+			runner: handoff.ExecRunner{},
+		}))
+	}
+	orch := orchestrator.New(cfg, trackerClient, workspaceManager, agentRunner, orchOptions...)
 	return &App{workflowPath: opts.WorkflowPath, cfg: cfg, orchestrator: orch}, nil
 }
 
-func buildTracker(cfg config.ServiceConfig) (tracker.Client, codex.ToolHandler, error) {
+func buildTracker(cfg config.ServiceConfig) (tracker.Client, codex.ToolHandler, tracker.Writer, error) {
 	switch cfg.Tracker.Kind {
 	case "linear":
 		linearClient := linear.New(cfg.Tracker)
-		return linearClient, linearToolHandler{client: linearClient}, nil
+		return linearClient, linearToolHandler{client: linearClient}, linearClient, nil
 	case "memory":
-		return memory.New(cfg.Tracker.MemoryIssues), nil, nil
+		return memory.New(cfg.Tracker.MemoryIssues), nil, nil, nil
 	default:
-		return nil, nil, fmt.Errorf("unsupported_tracker_kind: %s", cfg.Tracker.Kind)
+		return nil, nil, nil, fmt.Errorf("unsupported_tracker_kind: %s", cfg.Tracker.Kind)
 	}
 }
 
@@ -163,18 +172,59 @@ func runHandoff(args []string) int {
 	var patchPath string
 	var apply bool
 	var all bool
+	var pr bool
+	var issueKey string
+	var issueTitle string
+	var issueURL string
+	var baseBranch string
+	var branchPrefix string
+	var draft bool
 	fs.StringVar(&workspaceRoot, "workspace", "", "worker workspace to hand off from")
 	fs.StringVar(&targetRoot, "target", ".", "target repository to hand off into")
 	fs.Var(&includes, "include", "relative file or glob to hand off; repeatable")
 	fs.BoolVar(&all, "all", false, "include all changed or added workspace files")
 	fs.BoolVar(&apply, "apply", false, "copy selected workspace files into the target")
 	fs.StringVar(&patchPath, "patch", "", "write review patch to this file")
+	fs.BoolVar(&pr, "pr", false, "publish selected workspace files as a draft GitHub PR")
+	fs.StringVar(&issueKey, "issue-key", "", "issue key for PR branch and title")
+	fs.StringVar(&issueTitle, "issue-title", "", "issue title for PR title")
+	fs.StringVar(&issueURL, "issue-url", "", "issue URL for PR body")
+	fs.StringVar(&baseBranch, "base", "main", "base branch for PR handoff")
+	fs.StringVar(&branchPrefix, "branch-prefix", "symphony", "branch prefix for PR handoff")
+	fs.BoolVar(&draft, "draft", true, "create a draft PR")
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
 	if workspaceRoot == "" {
 		fmt.Fprintln(os.Stderr, "missing --workspace")
 		return 2
+	}
+	if pr {
+		result, err := handoff.PublishGitHubPR(context.Background(), handoff.GitHubPROptions{
+			TargetRoot:    targetRoot,
+			WorkspaceRoot: workspaceRoot,
+			Include:       includes,
+			All:           all,
+			Issue: domain.Issue{
+				Identifier: issueKey,
+				Title:      issueTitle,
+				URL:        issueURL,
+			},
+			BaseBranch:   baseBranch,
+			BranchPrefix: branchPrefix,
+			Draft:        draft,
+		})
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			return 1
+		}
+		if result.Noop {
+			fmt.Fprintln(os.Stderr, "handoff pr: no selected changes")
+			return 0
+		}
+		fmt.Fprintln(os.Stdout, result.PRURL)
+		fmt.Fprintf(os.Stderr, "handoff pr: %s (%d change(s))\n", result.Branch, len(result.ChangedFiles))
+		return 0
 	}
 	plan, err := handoff.BuildPlan(handoff.Options{
 		TargetRoot:    targetRoot,
@@ -233,4 +283,63 @@ func (h linearToolHandler) ExecuteGraphQL(ctx context.Context, query string, var
 		return codex.ToolResult{}, err
 	}
 	return codex.ToolResult{Success: result.Success, Body: body}, nil
+}
+
+type serviceHandoffPublisher struct {
+	cfg    config.HandoffConfig
+	writer tracker.Writer
+	runner handoff.CommandRunner
+}
+
+func (p serviceHandoffPublisher) Publish(ctx context.Context, issue domain.Issue, ws workspace.Workspace, result orchestrator.RunResult) error {
+	pr, err := handoff.PublishGitHubPR(ctx, handoff.GitHubPROptions{
+		TargetRoot:    p.cfg.TargetRoot,
+		WorkspaceRoot: ws.Path,
+		Include:       p.cfg.Include,
+		All:           p.cfg.All,
+		Issue:         issue,
+		BaseBranch:    p.cfg.GitHub.BaseBranch,
+		BranchPrefix:  p.cfg.GitHub.BranchPrefix,
+		Draft:         p.cfg.GitHub.Draft,
+		Runner:        p.runner,
+		Evidence:      codexEvidence(result),
+	})
+	if err != nil {
+		return err
+	}
+	if p.writer == nil {
+		return nil
+	}
+	if !pr.Noop && p.cfg.Linear.ReviewState != "" {
+		if err := p.writer.MoveIssueToState(ctx, issue.ID, p.cfg.Linear.ReviewState); err != nil {
+			return err
+		}
+	}
+	if err := p.writer.AddComment(ctx, issue.ID, linearHandoffComment(pr, result)); err != nil {
+		return err
+	}
+	return nil
+}
+
+func linearHandoffComment(pr handoff.GitHubPRResult, result orchestrator.RunResult) string {
+	var b strings.Builder
+	if pr.Noop {
+		b.WriteString("Symphony handoff found no selected changes to publish.\n")
+	} else {
+		b.WriteString("Symphony created a draft PR: " + pr.PRURL + "\n")
+		b.WriteString("Branch: `" + pr.Branch + "`\n")
+	}
+	if len(pr.ChangedFiles) > 0 {
+		b.WriteString("\nChanged files:\n")
+		for _, file := range pr.ChangedFiles {
+			b.WriteString("- `" + file + "`\n")
+		}
+	}
+	b.WriteString("\nTest evidence:\n")
+	b.WriteString(codexEvidence(result) + "\n")
+	return b.String()
+}
+
+func codexEvidence(result orchestrator.RunResult) string {
+	return fmt.Sprintf("Codex turn completed: session=%s thread=%s turn=%s turns=%d", result.SessionID, result.ThreadID, result.TurnID, result.TurnCount)
 }

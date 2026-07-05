@@ -20,6 +20,7 @@ type ServiceConfig struct {
 	Codex     CodexConfig
 	Server    ServerConfig
 	Worker    WorkerConfig
+	Handoff   HandoffConfig
 }
 
 type TrackerConfig struct {
@@ -73,6 +74,25 @@ type ServerConfig struct {
 type WorkerConfig struct {
 	SSHHosts                   []string
 	MaxConcurrentAgentsPerHost int
+}
+
+type HandoffConfig struct {
+	Mode       string
+	TargetRoot string
+	Include    []string
+	All        bool
+	GitHub     GitHubHandoffConfig
+	Linear     LinearHandoffConfig
+}
+
+type GitHubHandoffConfig struct {
+	BaseBranch   string
+	BranchPrefix string
+	Draft        bool
+}
+
+type LinearHandoffConfig struct {
+	ReviewState string
 }
 
 func Resolve(raw map[string]any, workflowPath string) (ServiceConfig, error) {
@@ -184,6 +204,45 @@ func Resolve(raw map[string]any, workflowPath string) (ServiceConfig, error) {
 	if n := asInt(worker["max_concurrent_agents_per_host"]); n > 0 {
 		cfg.Worker.MaxConcurrentAgentsPerHost = n
 	}
+
+	handoff := asMap(raw["handoff"])
+	if v := asString(handoff["mode"]); v != "" {
+		cfg.Handoff.Mode = strings.ToLower(strings.TrimSpace(v))
+	}
+	if cfg.Handoff.Mode != "manual" && cfg.Handoff.Mode != "github_pr" {
+		return ServiceConfig{}, fmt.Errorf("unsupported_handoff_mode: %s", cfg.Handoff.Mode)
+	}
+	targetRootConfigured := false
+	if root := asString(handoff["target_root"]); root != "" {
+		targetRootConfigured = true
+		cfg.Handoff.TargetRoot = resolvePath(resolveEnv(root), filepath.Dir(workflowPath))
+	}
+	if includes := asStringSlice(handoff["include"]); includes != nil {
+		cfg.Handoff.Include = includes
+	}
+	if all, ok := asBool(handoff["all"]); ok {
+		cfg.Handoff.All = all
+	}
+	github := asMap(handoff["github"])
+	if v := asString(github["base_branch"]); v != "" {
+		cfg.Handoff.GitHub.BaseBranch = v
+	}
+	if v := asString(github["branch_prefix"]); v != "" {
+		cfg.Handoff.GitHub.BranchPrefix = v
+	}
+	if draft, ok := asBool(github["draft"]); ok {
+		cfg.Handoff.GitHub.Draft = draft
+	}
+	linear := asMap(handoff["linear"])
+	if v := asString(linear["review_state"]); v != "" {
+		cfg.Handoff.Linear.ReviewState = v
+	}
+	if cfg.Handoff.Mode == "github_pr" && !cfg.Handoff.All && len(cfg.Handoff.Include) == 0 {
+		return ServiceConfig{}, fmt.Errorf("handoff_selection_required: pass handoff.include or handoff.all")
+	}
+	if cfg.Handoff.Mode == "github_pr" && !targetRootConfigured {
+		return ServiceConfig{}, fmt.Errorf("handoff_target_root_required: set handoff.target_root")
+	}
 	return cfg, nil
 }
 
@@ -218,6 +277,16 @@ func defaults(workflowPath string) ServiceConfig {
 			StallTimeout: 5 * time.Minute,
 		},
 		Worker: WorkerConfig{MaxConcurrentAgentsPerHost: 1},
+		Handoff: HandoffConfig{
+			Mode:       "manual",
+			TargetRoot: ".",
+			GitHub: GitHubHandoffConfig{
+				BaseBranch:   "main",
+				BranchPrefix: "symphony",
+				Draft:        true,
+			},
+			Linear: LinearHandoffConfig{ReviewState: "In Review"},
+		},
 	}
 }
 
@@ -274,6 +343,24 @@ func asInt(value any) int {
 		return n
 	default:
 		return 0
+	}
+}
+
+func asBool(value any) (bool, bool) {
+	switch typed := value.(type) {
+	case bool:
+		return typed, true
+	case string:
+		switch strings.ToLower(strings.TrimSpace(typed)) {
+		case "true":
+			return true, true
+		case "false":
+			return false, true
+		default:
+			return false, false
+		}
+	default:
+		return false, false
 	}
 }
 

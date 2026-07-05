@@ -11,3 +11,8 @@ type Client interface {
 	FetchIssuesByStates(context.Context, []string) ([]domain.Issue, error)
 	FetchIssueStatesByIDs(context.Context, []string) ([]domain.Issue, error)
 }
+
+type Writer interface {
+	AddComment(context.Context, string, string) error
+	MoveIssueToState(context.Context, string, string) error
+}

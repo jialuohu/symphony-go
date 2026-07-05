@@ -116,6 +116,42 @@ Add `--apply` to copy the selected files into the target repo after review. `--a
 `--include` or explicit `--all`; this prevents stale worker workspaces from overwriting unrelated
 target files.
 
+### Draft PR Handoff
+
+PR handoff is opt-in. In `handoff.mode: github_pr`, Symphony turns the selected worker changes into
+a deterministic branch and draft GitHub PR, then comments the PR evidence back to Linear and moves
+the issue to the configured review state.
+
+```yaml
+handoff:
+  mode: github_pr
+  target_root: $HOME/codes/symphony-go
+  include:
+    - docs/*.md
+  github:
+    base_branch: main
+    branch_prefix: symphony
+    draft: true
+  linear:
+    review_state: In Review
+```
+
+The branch name is based on the Linear issue key and title, such as
+`symphony/abc-23-document-cli-pr-handoff`. If that branch already has an open PR, Symphony reuses it
+instead of creating a duplicate. V1 does not auto-merge PRs or move issues to `Done`.
+
+You can also publish an existing worker workspace manually:
+
+```bash
+go run ./cmd/symphony handoff \
+  --workspace $HOME/symphony-workspaces/<issue-key> \
+  --target $HOME/codes/symphony-go \
+  --include docs/operations.md \
+  --pr \
+  --issue-key <issue-key> \
+  --issue-title "Issue title"
+```
+
 ## SSH Workers
 
 Add SSH hosts in `WORKFLOW.md`:

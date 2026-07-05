@@ -66,6 +66,80 @@ func (c *Client) ExecuteGraphQL(ctx context.Context, query string, variables map
 	return GraphQLResult{Success: !hasErrors, Body: body}, nil
 }
 
+func (c *Client) AddComment(ctx context.Context, issueID, body string) error {
+	var resp struct {
+		Data struct {
+			CommentCreate struct {
+				Success bool `json:"success"`
+			} `json:"commentCreate"`
+		} `json:"data"`
+		Errors []any `json:"errors,omitempty"`
+	}
+	if err := c.do(ctx, commentCreateMutation, map[string]any{"issueId": issueID, "body": body}, &resp); err != nil {
+		return err
+	}
+	if len(resp.Errors) > 0 {
+		return fmt.Errorf("linear_graphql_errors: %v", resp.Errors)
+	}
+	if !resp.Data.CommentCreate.Success {
+		return fmt.Errorf("linear_comment_create_failed")
+	}
+	return nil
+}
+
+func (c *Client) MoveIssueToState(ctx context.Context, issueID, stateName string) error {
+	stateID, err := c.issueTeamStateID(ctx, issueID, stateName)
+	if err != nil {
+		return err
+	}
+	var resp struct {
+		Data struct {
+			IssueUpdate struct {
+				Success bool `json:"success"`
+			} `json:"issueUpdate"`
+		} `json:"data"`
+		Errors []any `json:"errors,omitempty"`
+	}
+	if err := c.do(ctx, issueUpdateStateMutation, map[string]any{"issueId": issueID, "stateId": stateID}, &resp); err != nil {
+		return err
+	}
+	if len(resp.Errors) > 0 {
+		return fmt.Errorf("linear_graphql_errors: %v", resp.Errors)
+	}
+	if !resp.Data.IssueUpdate.Success {
+		return fmt.Errorf("linear_issue_update_failed")
+	}
+	return nil
+}
+
+func (c *Client) issueTeamStateID(ctx context.Context, issueID, stateName string) (string, error) {
+	var resp struct {
+		Data struct {
+			Issue struct {
+				Team struct {
+					States connection `json:"states"`
+				} `json:"team"`
+			} `json:"issue"`
+		} `json:"data"`
+		Errors []any `json:"errors,omitempty"`
+	}
+	if err := c.do(ctx, issueTeamStatesQuery, map[string]any{"issueId": issueID, "stateName": stateName}, &resp); err != nil {
+		return "", err
+	}
+	if len(resp.Errors) > 0 {
+		return "", fmt.Errorf("linear_graphql_errors: %v", resp.Errors)
+	}
+	for _, node := range resp.Data.Issue.Team.States.Nodes {
+		if strings.EqualFold(strings.TrimSpace(stringValue(node["name"])), strings.TrimSpace(stateName)) {
+			id := stringValue(node["id"])
+			if id != "" {
+				return id, nil
+			}
+		}
+	}
+	return "", fmt.Errorf("linear_review_state_not_found: %s", stateName)
+}
+
 func (c *Client) fetchPaged(ctx context.Context, query string, variables map[string]any) ([]domain.Issue, error) {
 	var out []domain.Issue
 	for {
@@ -276,5 +350,31 @@ query IssueStates($ids: [ID!], $after: String) {
   issues(first: 50, after: $after, filter: { id: { in: $ids } }) {
     nodes { ` + issueFields + ` }
     pageInfo { hasNextPage endCursor }
+  }
+}`
+
+const commentCreateMutation = `
+mutation CommentCreate($issueId: String!, $body: String!) {
+  commentCreate(input: { issueId: $issueId, body: $body }) {
+    success
+  }
+}`
+
+const issueTeamStatesQuery = `
+query IssueTeamStates($issueId: String!, $stateName: String!) {
+  issue(id: $issueId) {
+    team {
+      states(first: 50, filter: { name: { eq: $stateName } }) {
+        nodes { id name }
+        pageInfo { hasNextPage endCursor }
+      }
+    }
+  }
+}`
+
+const issueUpdateStateMutation = `
+mutation IssueUpdateState($issueId: String!, $stateId: String!) {
+  issueUpdate(id: $issueId, input: { stateId: $stateId }) {
+    success
   }
 }`

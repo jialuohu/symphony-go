@@ -125,21 +125,33 @@ func BuildPlan(opts Options) (Plan, error) {
 }
 
 func Apply(plan Plan) error {
+	return ApplyTo(plan, plan.TargetRoot)
+}
+
+func ApplyTo(plan Plan, targetRoot string) error {
+	targetRoot, err := filepath.Abs(targetRoot)
+	if err != nil {
+		return err
+	}
+	if err := requireDir(targetRoot, "target"); err != nil {
+		return err
+	}
 	for _, change := range plan.Changes {
 		if change.Type != ChangeAdded && change.Type != ChangeModified {
 			continue
 		}
-		if err := ensureContained(plan.TargetRoot, change.TargetPath); err != nil {
+		targetPath := filepath.Join(targetRoot, filepath.FromSlash(change.RelPath))
+		if err := ensureContained(targetRoot, targetPath); err != nil {
 			return err
 		}
-		if err := os.MkdirAll(filepath.Dir(change.TargetPath), 0o755); err != nil {
+		if err := os.MkdirAll(filepath.Dir(targetPath), 0o755); err != nil {
 			return err
 		}
 		in, err := os.Open(change.WorkspacePath)
 		if err != nil {
 			return err
 		}
-		err = copyFile(change.TargetPath, in)
+		err = copyFile(targetPath, in)
 		closeErr := in.Close()
 		if err != nil {
 			return err

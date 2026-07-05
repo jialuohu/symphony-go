@@ -3,6 +3,7 @@ package config
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -33,6 +34,9 @@ func TestResolveDefaultsAndEnvIndirection(t *testing.T) {
 	}
 	if !filepath.IsAbs(got.Workspace.Root) {
 		t.Fatalf("workspace root not absolute: %q", got.Workspace.Root)
+	}
+	if got.Handoff.Mode != "manual" {
+		t.Fatalf("bad default handoff mode: %#v", got.Handoff)
 	}
 }
 
@@ -143,5 +147,62 @@ func TestResolveEmptyEnvBecomesMissing(t *testing.T) {
 	}
 	if got.Tracker.APIKey != "" {
 		t.Fatalf("expected empty api key, got %q", got.Tracker.APIKey)
+	}
+}
+
+func TestResolveParsesGitHubPRHandoff(t *testing.T) {
+	got, err := Resolve(map[string]any{
+		"handoff": map[string]any{
+			"mode":        "github_pr",
+			"target_root": "~/codes/symphony-go",
+			"include":     []any{"docs/*.md", "README.md"},
+			"github": map[string]any{
+				"base_branch":   "main",
+				"branch_prefix": "symphony",
+				"draft":         false,
+			},
+			"linear": map[string]any{
+				"review_state": "Review",
+			},
+		},
+	}, "/tmp/repo/WORKFLOW.md")
+	if err != nil {
+		t.Fatalf("Resolve returned error: %v", err)
+	}
+	if got.Handoff.Mode != "github_pr" || got.Handoff.TargetRoot == "" {
+		t.Fatalf("bad handoff config: %#v", got.Handoff)
+	}
+	if got.Handoff.GitHub.BaseBranch != "main" || got.Handoff.GitHub.BranchPrefix != "symphony" || got.Handoff.GitHub.Draft {
+		t.Fatalf("bad github handoff config: %#v", got.Handoff.GitHub)
+	}
+	if got.Handoff.Linear.ReviewState != "Review" {
+		t.Fatalf("bad linear handoff config: %#v", got.Handoff.Linear)
+	}
+	if len(got.Handoff.Include) != 2 || got.Handoff.Include[0] != "docs/*.md" {
+		t.Fatalf("bad include list: %#v", got.Handoff.Include)
+	}
+}
+
+func TestResolveRejectsGitHubPRHandoffWithoutSelection(t *testing.T) {
+	_, err := Resolve(map[string]any{
+		"handoff": map[string]any{
+			"mode":        "github_pr",
+			"target_root": "/tmp/repo",
+		},
+	}, "/tmp/repo/WORKFLOW.md")
+	if err == nil || !strings.Contains(err.Error(), "handoff_selection_required") {
+		t.Fatalf("expected handoff selection error, got %v", err)
+	}
+}
+
+func TestResolveRejectsGitHubPRHandoffWithoutTargetRoot(t *testing.T) {
+	_, err := Resolve(map[string]any{
+		"handoff": map[string]any{
+			"mode":    "github_pr",
+			"include": []any{"docs/*.md"},
+		},
+	}, "/tmp/repo/WORKFLOW.md")
+	if err == nil || !strings.Contains(err.Error(), "handoff_target_root_required") {
+		t.Fatalf("expected handoff target error, got %v", err)
 	}
 }

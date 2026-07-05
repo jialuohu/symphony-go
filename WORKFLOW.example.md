@@ -39,6 +39,19 @@ codex:
   turn_sandbox_policy:
     mode: workspace-write
     networkAccess: true
+handoff:
+  mode: manual
+  # Switch to github_pr only for a pilot with explicit include/all selection.
+  # mode: github_pr
+  # target_root: $HOME/codes/symphony-go
+  # include:
+  #   - docs/*.md
+  # github:
+  #   base_branch: main
+  #   branch_prefix: symphony
+  #   draft: true
+  # linear:
+  #   review_state: In Review
 server:
   port: 4000
 ---

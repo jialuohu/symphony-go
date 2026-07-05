@@ -3,6 +3,7 @@ package orchestrator
 import (
 	"context"
 	"errors"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -117,6 +118,55 @@ func TestWorkerFailureSchedulesExponentialRetry(t *testing.T) {
 	snap := orch.Snapshot()
 	if len(snap.Retrying) != 1 || snap.Retrying[0].Attempt != 1 {
 		t.Fatalf("bad retry snapshot: %#v", snap.Retrying)
+	}
+}
+
+func TestWorkerFinalSuccessPublishesHandoff(t *testing.T) {
+	tracker := &fakeTracker{candidates: []domain.Issue{{ID: "1", Identifier: "ABC-1", State: "Todo"}}}
+	runner := &recordingRunner{}
+	publisher := &fakePublisher{}
+	orch := newTestOrchestratorWithPublisher(t, tracker, runner, config.AgentConfig{MaxConcurrentAgents: 1, MaxTurns: 1, MaxRetryBackoff: time.Minute}, publisher)
+	if err := orch.Tick(context.Background()); err != nil {
+		t.Fatalf("Tick returned error: %v", err)
+	}
+	runner.waitFor(1)
+	publisher.waitFor(1)
+	if got := publisher.identifiers(); len(got) != 1 || got[0] != "ABC-1" {
+		t.Fatalf("expected final handoff publish, got %v", got)
+	}
+	if snap := orch.Snapshot(); len(snap.Retrying) != 0 {
+		t.Fatalf("final successful turn should not schedule continuation, got %#v", snap.Retrying)
+	}
+}
+
+func TestWorkerContinuationDoesNotPublishHandoff(t *testing.T) {
+	tracker := &fakeTracker{candidates: []domain.Issue{{ID: "1", Identifier: "ABC-1", State: "Todo"}}}
+	runner := &recordingRunner{}
+	publisher := &fakePublisher{}
+	orch := newTestOrchestratorWithPublisher(t, tracker, runner, config.AgentConfig{MaxConcurrentAgents: 1, MaxTurns: 2, MaxRetryBackoff: time.Minute}, publisher)
+	if err := orch.Tick(context.Background()); err != nil {
+		t.Fatalf("Tick returned error: %v", err)
+	}
+	runner.waitFor(1)
+	waitForRetry(t, orch, "1")
+	if got := publisher.identifiers(); len(got) != 0 {
+		t.Fatalf("continuation turn should not publish handoff, got %v", got)
+	}
+}
+
+func TestWorkerHandoffFailureSchedulesRetry(t *testing.T) {
+	tracker := &fakeTracker{candidates: []domain.Issue{{ID: "1", Identifier: "ABC-1", State: "Todo"}}}
+	runner := &recordingRunner{}
+	publisher := &fakePublisher{err: errors.New("publish failed")}
+	orch := newTestOrchestratorWithPublisher(t, tracker, runner, config.AgentConfig{MaxConcurrentAgents: 1, MaxTurns: 1, MaxRetryBackoff: time.Minute}, publisher)
+	if err := orch.Tick(context.Background()); err != nil {
+		t.Fatalf("Tick returned error: %v", err)
+	}
+	runner.waitFor(1)
+	waitForRetry(t, orch, "1")
+	snap := orch.Snapshot()
+	if !strings.Contains(snap.Retrying[0].Error, "handoff_failed") {
+		t.Fatalf("expected structured handoff retry error, got %#v", snap.Retrying)
 	}
 }
 
@@ -280,6 +330,17 @@ func newTestOrchestratorWithAgent(t *testing.T, tracker *fakeTracker, runner Run
 	return New(cfg, tracker, manager, runner)
 }
 
+func newTestOrchestratorWithPublisher(t *testing.T, tracker *fakeTracker, runner Runner, agent config.AgentConfig, publisher HandoffPublisher) *Orchestrator {
+	t.Helper()
+	root := t.TempDir()
+	cfg := config.ServiceConfig{
+		Tracker: config.TrackerConfig{ActiveStates: []string{"Todo", "In Progress"}, TerminalStates: []string{"Done", "Closed"}},
+		Agent:   agent,
+	}
+	manager := workspace.NewManager(config.WorkspaceConfig{Root: root}, config.HooksConfig{Timeout: time.Second})
+	return New(cfg, tracker, manager, runner, WithHandoffPublisher(publisher))
+}
+
 func dispatchOrder(orch *Orchestrator) []string {
 	orch.mu.Lock()
 	defer orch.mu.Unlock()
@@ -318,6 +379,35 @@ type recordingRunner struct {
 	seen      []string
 	attemptsV []int
 	err       error
+}
+
+type fakePublisher struct {
+	mu   sync.Mutex
+	seen []string
+	err  error
+}
+
+func (p *fakePublisher) Publish(ctx context.Context, issue domain.Issue, ws workspace.Workspace, result RunResult) error {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.seen = append(p.seen, issue.Identifier)
+	return p.err
+}
+
+func (p *fakePublisher) identifiers() []string {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return append([]string(nil), p.seen...)
+}
+
+func (p *fakePublisher) waitFor(n int) {
+	deadline := time.Now().Add(time.Second)
+	for time.Now().Before(deadline) {
+		if len(p.identifiers()) >= n {
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
 }
 
 func (r *recordingRunner) Run(ctx context.Context, issue domain.Issue, ws workspace.Workspace, attempt int) (RunResult, error) {
