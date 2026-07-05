@@ -34,7 +34,7 @@ e2e validation.
 | GitHub draft PR handoff | Yes | Yes | Yes | Opt-in only; draft PR, Linear comment, and review-state transition are covered. |
 | HTTP observability | Yes | Yes | Yes | Loopback dashboard and `/api/v1/state` expose snake_case issue fields and worker phases. |
 | SSH workers | Yes | Yes | No | Pilot-only until disposable Docker or real-host e2e is available; local execution remains the default ready path. |
-| CI gates | Yes | N/A | Yes | GitHub Actions `CI` run `28731179586` passed `make verify` on latest `main`. |
+| CI gates | Yes | N/A | Yes | GitHub Actions `CI` runs `make verify` on pushes to `main` and pull requests. |
 | Local packaging/install | Yes | N/A | Yes | `make verify`, `make install-local`, and installed CLI help smoke are verified locally. |
 | Codex protocol drift check | Yes | N/A | Yes | `make codex-schema-check` compares canonical generated schemas with committed fixtures. |
 
@@ -110,9 +110,8 @@ Before declaring V1 ready, confirm:
 ### CI
 
 - Workflow: `.github/workflows/ci.yml`
-- Run: `28730864706`
-- Result: passed
-- Evidence: the `verify` job completed `make verify` successfully.
+- Passing runs observed during readiness setup: `28730864706`, `28731179586`, `28731219767`.
+- Evidence: the `verify` job completed `make verify` successfully on pushed `main` commits.
 - Non-blocking annotations:
   - `actions/checkout@v4` and `actions/setup-go@v5` currently show a Node 20 deprecation warning
     while GitHub forces Node 24.
