@@ -3,7 +3,7 @@ GOBIN ?= $(HOME)/.local/bin
 BUILD_DIR ?= /tmp/symphony-go-build
 BINARY ?= symphony
 
-.PHONY: test race vet build fmt-check tidy-check diff-check verify install-local all
+.PHONY: test race vet build fmt-check tidy-check diff-check verify install-local codex-schema-check all
 
 test:
 	$(GO) test ./...
@@ -36,5 +36,8 @@ verify: fmt-check tidy-check test race vet diff-check build
 
 install-local:
 	GOBIN="$(GOBIN)" $(GO) install ./cmd/symphony
+
+codex-schema-check:
+	./scripts/check-codex-schema.sh
 
 all: verify

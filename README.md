@@ -22,6 +22,7 @@ known limits.
 - `codex` CLI with `codex app-server`
 - Linear personal API key for live runs
 - Git and Bash for workspace hooks
+- `jq` for Codex app-server schema drift checks
 - OpenSSH for SSH workers
 - Docker only for optional disposable SSH-worker integration tests
 
@@ -36,6 +37,16 @@ a CLI build.
 
 GitHub Actions runs the same `make verify` gate on pushes to `main` and pull requests. Live Linear
 and SSH checks remain manual because they require external credentials and disposable resources.
+
+Before live pilots after upgrading the local Codex CLI, check app-server protocol drift:
+
+```bash
+make codex-schema-check
+```
+
+This regenerates Codex app-server JSON schemas into a temporary directory and compares them with the
+committed `schemas/codex-app-server` fixtures. It is intentionally not part of default CI because CI
+does not install the pinned local Codex CLI.
 
 ## Local Install
 

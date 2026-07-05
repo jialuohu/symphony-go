@@ -33,7 +33,7 @@ scope.
 | SSH workers | Yes | Yes | Pending | Needs disposable Docker or real SSH e2e proof before production use. |
 | CI gates | Yes | N/A | Yes | GitHub Actions `CI` run `28730864706` passed `make verify`. |
 | Local packaging/install | Yes | N/A | Yes | `make verify`, `make install-local`, and installed CLI help smoke are verified locally. |
-| Codex protocol drift check | Partial | N/A | N/A | Schema fixtures exist; add an explicit check/runbook. |
+| Codex protocol drift check | Yes | N/A | Yes | `make codex-schema-check` compares canonical generated schemas with committed fixtures. |
 
 ## V1 Limits
 
@@ -79,3 +79,12 @@ scope.
   - `actions/checkout@v4` and `actions/setup-go@v5` currently show a Node 20 deprecation warning
     while GitHub forces Node 24.
   - `macos-latest` has a runner-image migration notice.
+
+### Codex App-Server Schema Drift
+
+- Local Codex CLI: `codex-cli 0.142.5`
+- Verification: `make codex-schema-check` passed.
+- Evidence: the check regenerated app-server JSON schemas into a temporary directory and compared
+  canonical JSON against `schemas/codex-app-server`.
+- Note: Codex printed a non-blocking PATH-alias warning in the sandbox; schema generation and
+  comparison still completed successfully.

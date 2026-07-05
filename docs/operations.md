@@ -181,6 +181,18 @@ issues and keep cleanup explicit.
 SSH worker tests can use Docker-based disposable workers or real hosts through
 `SYMPHONY_LIVE_SSH_WORKER_HOSTS`.
 
+## Codex App-Server Schema Drift
+
+Run the schema drift check before live pilots after upgrading the local Codex CLI:
+
+```bash
+make codex-schema-check
+```
+
+The check runs `codex app-server generate-json-schema` into a temporary directory and compares the
+result with `schemas/codex-app-server`. If it fails, review the schema diff before running workers;
+either regenerate fixtures intentionally or update `internal/codex` for protocol changes.
+
 ## Known V1 Limits
 
 - Scheduler state is local to one Symphony daemon's logs root; do not run multiple daemons against
