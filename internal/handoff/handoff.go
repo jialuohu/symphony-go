@@ -173,7 +173,7 @@ func (p Plan) Patch() string {
 
 func (c Change) patch() string {
 	if !utf8.Valid(c.targetBytes) || !utf8.Valid(c.workspaceBytes) {
-		return fmt.Sprintf("Binary files target/%s and workspace/%s differ\n", c.RelPath, c.RelPath)
+		return fmt.Sprintf("Binary files a/%s and b/%s differ\n", c.RelPath, c.RelPath)
 	}
 	oldText := string(c.targetBytes)
 	newText := string(c.workspaceBytes)
@@ -181,9 +181,9 @@ func (c Change) patch() string {
 	if c.Type == ChangeAdded {
 		out.WriteString("--- /dev/null\n")
 	} else {
-		out.WriteString("--- target/" + c.RelPath + "\n")
+		out.WriteString("--- a/" + c.RelPath + "\n")
 	}
-	out.WriteString("+++ workspace/" + c.RelPath + "\n")
+	out.WriteString("+++ b/" + c.RelPath + "\n")
 	oldLines := splitLines(oldText)
 	newLines := splitLines(newText)
 	out.WriteString(fmt.Sprintf("@@ -1,%d +1,%d @@\n", len(oldLines), len(newLines)))

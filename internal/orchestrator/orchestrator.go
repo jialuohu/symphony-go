@@ -59,6 +59,7 @@ type runningRun struct {
 	workspace  workspace.Workspace
 	cancel     context.CancelFunc
 	startedAt  time.Time
+	phase      string
 	finalizing bool
 	sessionID  string
 	threadID   string
@@ -244,6 +245,7 @@ func (o *Orchestrator) Snapshot() Snapshot {
 			TurnID:      run.turnID,
 			Workspace:   run.workspace.Path,
 			State:       run.issue.State,
+			Phase:       run.phase,
 			TurnCount:   run.turnCount,
 			StartedAt:   run.startedAt,
 			LastEventAt: run.startedAt,
@@ -304,7 +306,7 @@ func (o *Orchestrator) startRun(parent context.Context, issue domain.Issue, atte
 		return err
 	}
 	ctx, cancel := context.WithCancel(parent)
-	run := runningRun{issue: issue, workspace: ws, cancel: cancel, startedAt: time.Now().UTC()}
+	run := runningRun{issue: issue, workspace: ws, cancel: cancel, startedAt: time.Now().UTC(), phase: "starting"}
 	o.mu.Lock()
 	o.running[issue.ID] = run
 	o.claimed[issue.ID] = true
@@ -315,6 +317,7 @@ func (o *Orchestrator) startRun(parent context.Context, issue domain.Issue, atte
 }
 
 func (o *Orchestrator) runWorker(ctx context.Context, issue domain.Issue, ws workspace.Workspace, attempt int) {
+	o.setRunPhase(issue.ID, "running")
 	result, err := o.runner.Run(ctx, issue, ws, attempt)
 	_ = o.workspace.AfterRun(ws)
 	final := o.isFinalAttempt(attempt)
@@ -374,12 +377,24 @@ func (o *Orchestrator) markFinalizing(issueID string, result RunResult) bool {
 		return false
 	}
 	run.finalizing = true
+	run.phase = "finalizing"
 	run.sessionID = result.SessionID
 	run.threadID = result.ThreadID
 	run.turnID = result.TurnID
 	run.turnCount = result.TurnCount
 	o.running[issueID] = run
 	return true
+}
+
+func (o *Orchestrator) setRunPhase(issueID, phase string) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	run, ok := o.running[issueID]
+	if !ok {
+		return
+	}
+	run.phase = phase
+	o.running[issueID] = run
 }
 
 func (o *Orchestrator) isFinalAttempt(attempt int) bool {

@@ -2,8 +2,10 @@ package observability
 
 import (
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -29,6 +31,52 @@ func TestStateEndpointReturnsSnapshot(t *testing.T) {
 	}
 	if body.Counts["running"] != 1 {
 		t.Fatalf("bad body: %#v", body)
+	}
+}
+
+func TestStateEndpointUsesSnakeCaseIssueJSON(t *testing.T) {
+	server := httptest.NewServer(NewHandler(&fakeProvider{snapshot: sampleSnapshot()}))
+	defer server.Close()
+
+	resp, err := http.Get(server.URL + "/api/v1/state")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	body, err := io.ReadAll(resp.Body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw := string(body)
+	if !strings.Contains(raw, `"identifier":"ABC-1"`) ||
+		!strings.Contains(raw, `"blocked_by":[`) ||
+		!strings.Contains(raw, `"created_at":"`) ||
+		!strings.Contains(raw, `"phase":"running"`) {
+		t.Fatalf("state JSON missing expected snake_case fields:\n%s", raw)
+	}
+	if strings.Contains(raw, `"Identifier"`) ||
+		strings.Contains(raw, `"BlockedBy"`) ||
+		strings.Contains(raw, `"CreatedAt"`) {
+		t.Fatalf("state JSON leaked Go field names:\n%s", raw)
+	}
+}
+
+func TestDashboardShowsRunningPhase(t *testing.T) {
+	server := httptest.NewServer(NewHandler(&fakeProvider{snapshot: sampleSnapshot()}))
+	defer server.Close()
+
+	resp, err := http.Get(server.URL + "/")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	body, err := io.ReadAll(resp.Body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	html := string(body)
+	if !strings.Contains(html, "<th>Phase</th>") || !strings.Contains(html, "<td>running</td>") {
+		t.Fatalf("dashboard missing phase column/value:\n%s", html)
 	}
 }
 
@@ -71,13 +119,24 @@ func (f *fakeProvider) Refresh() error {
 }
 
 func sampleSnapshot() orchestrator.Snapshot {
+	now := time.Now().UTC()
 	return orchestrator.Snapshot{
-		GeneratedAt: time.Now().UTC(),
+		GeneratedAt: now,
 		Counts:      map[string]int{"running": 1, "retrying": 0},
 		Running: []domain.RunningEntry{{
-			Issue:     domain.Issue{ID: "1", Identifier: "ABC-1", Title: "Title", URL: "https://linear.app/issue/ABC-1"},
+			Issue: domain.Issue{
+				ID:         "1",
+				Identifier: "ABC-1",
+				Title:      "Title",
+				State:      "Todo",
+				URL:        "https://linear.app/issue/ABC-1",
+				Labels:     []string{"codex-ready", "symphony"},
+				BlockedBy:  []domain.BlockerRef{{ID: "0", Identifier: "ABC-0", State: "Done"}},
+				CreatedAt:  &now,
+			},
 			SessionID: "s",
 			Workspace: "/tmp/ws",
+			Phase:     "running",
 		}},
 	}
 }

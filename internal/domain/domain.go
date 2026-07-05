@@ -3,24 +3,24 @@ package domain
 import "time"
 
 type BlockerRef struct {
-	ID         string
-	Identifier string
-	State      string
+	ID         string `json:"id"`
+	Identifier string `json:"identifier"`
+	State      string `json:"state"`
 }
 
 type Issue struct {
-	ID          string
-	Identifier  string
-	Title       string
-	Description string
-	Priority    *int
-	State       string
-	BranchName  string
-	URL         string
-	Labels      []string
-	BlockedBy   []BlockerRef
-	CreatedAt   *time.Time
-	UpdatedAt   *time.Time
+	ID          string       `json:"id"`
+	Identifier  string       `json:"identifier"`
+	Title       string       `json:"title"`
+	Description string       `json:"description,omitempty"`
+	Priority    *int         `json:"priority,omitempty"`
+	State       string       `json:"state"`
+	BranchName  string       `json:"branch_name,omitempty"`
+	URL         string       `json:"url,omitempty"`
+	Labels      []string     `json:"labels"`
+	BlockedBy   []BlockerRef `json:"blocked_by"`
+	CreatedAt   *time.Time   `json:"created_at,omitempty"`
+	UpdatedAt   *time.Time   `json:"updated_at,omitempty"`
 }
 
 type WorkflowDefinition struct {
@@ -44,6 +44,7 @@ type RunningEntry struct {
 	Host        string    `json:"host,omitempty"`
 	Workspace   string    `json:"workspace"`
 	State       string    `json:"state"`
+	Phase       string    `json:"phase"`
 	TurnCount   int       `json:"turn_count"`
 	StartedAt   time.Time `json:"started_at"`
 	LastEventAt time.Time `json:"last_event_at"`

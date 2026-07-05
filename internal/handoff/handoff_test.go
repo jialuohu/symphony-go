@@ -2,6 +2,7 @@ package handoff
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -29,15 +30,42 @@ func TestPlanCollectsOnlySelectedWorkspaceChanges(t *testing.T) {
 		t.Fatalf("unexpected changes: %v", got)
 	}
 	patch := plan.Patch()
-	if !strings.Contains(patch, "--- target/docs/operations.md") ||
-		!strings.Contains(patch, "+++ workspace/docs/operations.md") ||
+	if !strings.Contains(patch, "--- a/docs/operations.md") ||
+		!strings.Contains(patch, "+++ b/docs/operations.md") ||
 		!strings.Contains(patch, "-old operations") ||
 		!strings.Contains(patch, "+new operations") ||
-		!strings.Contains(patch, "+++ workspace/docs/pilot.md") {
+		!strings.Contains(patch, "--- /dev/null") ||
+		!strings.Contains(patch, "+++ b/docs/pilot.md") {
 		t.Fatalf("patch missing expected review content:\n%s", patch)
 	}
 	if strings.Contains(patch, "stale protocol code") {
 		t.Fatalf("patch included unselected stale file:\n%s", patch)
+	}
+}
+
+func TestPatchOutputPassesGitApplyCheckForTextChanges(t *testing.T) {
+	target := t.TempDir()
+	workspace := t.TempDir()
+	writeFile(t, target, "docs/operations.md", "old operations\n")
+	writeFile(t, workspace, "docs/operations.md", "new operations\n")
+	writeFile(t, workspace, "docs/pilot.md", "pilot notes\n")
+
+	plan, err := BuildPlan(Options{
+		TargetRoot:    target,
+		WorkspaceRoot: workspace,
+		Include:       []string{"docs/*.md"},
+	})
+	if err != nil {
+		t.Fatalf("BuildPlan returned error: %v", err)
+	}
+	patchPath := filepath.Join(t.TempDir(), "handoff.patch")
+	if err := os.WriteFile(patchPath, []byte(plan.Patch()), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command("git", "apply", "--check", patchPath)
+	cmd.Dir = target
+	if output, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("git apply --check failed: %v\n%s\npatch:\n%s", err, output, plan.Patch())
 	}
 }
 

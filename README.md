@@ -114,7 +114,9 @@ go run ./cmd/symphony handoff \
 
 Add `--apply` to copy the selected files into the target repo after review. `--apply` requires
 `--include` or explicit `--all`; this prevents stale worker workspaces from overwriting unrelated
-target files.
+target files. Text patches use normal `a/` and `b/` paths, so they can be checked from the target
+repo with `git apply --check /tmp/<issue-key>.patch`; binary differences remain review-only
+summaries.
 
 ### Draft PR Handoff
 

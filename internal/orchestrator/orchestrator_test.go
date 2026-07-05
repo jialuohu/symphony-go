@@ -139,6 +139,18 @@ func TestWorkerFinalSuccessPublishesHandoff(t *testing.T) {
 	}
 }
 
+func TestSnapshotReportsRunningPhaseDuringWorkerExecution(t *testing.T) {
+	tracker := &fakeTracker{candidates: []domain.Issue{{ID: "1", Identifier: "ABC-1", State: "Todo"}}}
+	runner := newGateRunner()
+	defer runner.release()
+	orch := newTestOrchestrator(t, tracker, runner, 1)
+
+	if err := orch.Tick(context.Background()); err != nil {
+		t.Fatalf("Tick returned error: %v", err)
+	}
+	waitForRunningPhase(t, orch, "running")
+}
+
 func TestWorkerContinuationDoesNotPublishHandoff(t *testing.T) {
 	tracker := &fakeTracker{candidates: []domain.Issue{{ID: "1", Identifier: "ABC-1", State: "Todo"}}}
 	runner := &recordingRunner{}
@@ -191,7 +203,7 @@ func TestReconcileDoesNotCancelFinalizingHandoffInReview(t *testing.T) {
 	default:
 	}
 	snap := orch.Snapshot()
-	if len(snap.Running) != 1 || snap.Running[0].State != "In Review" {
+	if len(snap.Running) != 1 || snap.Running[0].State != "In Review" || snap.Running[0].Phase != "finalizing" {
 		t.Fatalf("expected finalizing run to remain running in review, got %#v", snap.Running)
 	}
 
@@ -602,6 +614,19 @@ func waitForRetry(t *testing.T, orch *Orchestrator, issueID string) {
 		time.Sleep(10 * time.Millisecond)
 	}
 	t.Fatalf("timed out waiting for retry")
+}
+
+func waitForRunningPhase(t *testing.T, orch *Orchestrator, phase string) {
+	t.Helper()
+	deadline := time.Now().Add(time.Second)
+	for time.Now().Before(deadline) {
+		snap := orch.Snapshot()
+		if len(snap.Running) > 0 && snap.Running[0].Phase == phase {
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Fatalf("timed out waiting for running phase %q; snapshot %#v", phase, orch.Snapshot().Running)
 }
 
 func waitForNoRetry(t *testing.T, orch *Orchestrator, issueID string) {

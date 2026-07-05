@@ -95,12 +95,15 @@ modify Linear objects.
      --patch /tmp/<issue-key>.patch
    ```
 
-4. Inspect the patch. The generated patch is reviewer-oriented and names both `target/` and
-   `workspace/`, so treat it as evidence instead of the apply mechanism:
+4. Inspect the patch. Text changes use git-style `a/` and `b/` paths, so the patch can be checked
+   from the target repository before applying anything:
 
    ```bash
    sed -n '1,220p' /tmp/<issue-key>.patch
+   git apply --check /tmp/<issue-key>.patch
    ```
+
+   Binary differences remain review-only summaries.
 
 5. Apply the reviewed file through Symphony's scoped handoff command:
 
