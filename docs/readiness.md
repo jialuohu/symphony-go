@@ -31,7 +31,7 @@ scope.
 | GitHub draft PR handoff | Yes | Yes | Yes | Opt-in only; draft PR, Linear comment, and review-state transition are covered. |
 | HTTP observability | Yes | Yes | Yes | Loopback dashboard and `/api/v1/state` expose snake_case issue fields and worker phases. |
 | SSH workers | Yes | Yes | Pending | Needs disposable Docker or real SSH e2e proof before production use. |
-| CI gates | No | N/A | N/A | Add GitHub Actions before final readiness. |
+| CI gates | Yes | N/A | Pending | GitHub Actions workflow is configured; latest run must pass before final readiness. |
 | Local packaging/install | Yes | N/A | Yes | `make verify`, `make install-local`, and installed CLI help smoke are verified locally. |
 | Codex protocol drift check | Partial | N/A | N/A | Schema fixtures exist; add an explicit check/runbook. |
 

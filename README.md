@@ -34,6 +34,9 @@ make verify
 `make verify` runs formatting, module-tidiness, tests, race tests, vet, diff whitespace checks, and
 a CLI build.
 
+GitHub Actions runs the same `make verify` gate on pushes to `main` and pull requests. Live Linear
+and SSH checks remain manual because they require external credentials and disposable resources.
+
 ## Local Install
 
 ```bash
