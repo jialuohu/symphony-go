@@ -178,10 +178,15 @@ Before declaring V1 ready, confirm:
     discovery for `symphony_add_linear_comment` and `symphony_move_linear_issue` returned no tools.
   - Programmatic fresh-thread creation could not be completed from this runtime because
     `list_projects` and `create_thread` both returned `No handler registered for tool`.
-- Decision: the installed MCP server and toolbox setup are ready. Treat missing closeout tools in
-  this active thread as a Codex runtime/tool-discovery refresh issue. Start a user-created fresh
-  Codex thread for the final in-thread visibility check; until then, use the installed
-  `symphony mcp` JSON-RPC fallback for closeout tools.
+- Follow-up after Codex restart:
+  - `tool_search` exposed all seven plugin-provided Symphony tools in the active Codex thread,
+    including `symphony_add_linear_comment` and `symphony_move_linear_issue`.
+  - `symphony_state` returned `counts.running == 0` and `counts.retrying == 0`.
+  - `symphony_create_issue` dry-run produced the expected payload for project slug `replace-with-linear-project-slug`,
+    team `ABC`, labels `codex-ready` and `symphony`, state `Todo`, and no Linear mutation.
+- Decision: the installed MCP server, toolbox setup, and Codex in-thread MCP discovery are ready
+  after a Codex restart. Use the plugin-provided MCP tools as the primary planner/operator path;
+  keep the installed `symphony mcp` JSON-RPC path as a fallback for runtime discovery regressions.
 
 ### CLI-Created Batch Orchestration Criteria
 
