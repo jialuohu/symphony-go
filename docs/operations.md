@@ -181,6 +181,25 @@ issues and keep cleanup explicit.
 SSH worker tests can use Docker-based disposable workers or real hosts through
 `SYMPHONY_LIVE_SSH_WORKER_HOSTS`.
 
+## SSH Worker Readiness
+
+Keep SSH workers disabled unless a live worker route is available.
+
+1. Prefer a disposable Docker SSH worker for local e2e validation.
+2. If Docker is unavailable, set `SYMPHONY_LIVE_SSH_WORKER_HOSTS` to one or more real hosts that can
+   run `bash`, `ssh -T`, and the configured `codex.command` without interactive authentication.
+3. Run the SSH unit coverage before any live pilot:
+
+   ```bash
+   GOCACHE=/private/tmp/symphony-go-build-cache go test -count=1 ./internal/sshworker ./internal/agent
+   ```
+
+4. Use a temporary workflow with `worker.ssh_hosts` and
+   `worker.max_concurrent_agents_per_host: 1`.
+5. Confirm the worker uses the SSH command path, the remote workspace path is correct, saturated
+   hosts do not silently fall back to local execution, and unavailable SSH exits with a structured
+   capacity or connection error.
+
 ## Codex App-Server Schema Drift
 
 Run the schema drift check before live pilots after upgrading the local Codex CLI:

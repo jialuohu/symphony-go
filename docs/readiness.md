@@ -30,7 +30,7 @@ scope.
 | Manual handoff | Yes | Yes | Yes | Default for solo-maintainer operation. |
 | GitHub draft PR handoff | Yes | Yes | Yes | Opt-in only; draft PR, Linear comment, and review-state transition are covered. |
 | HTTP observability | Yes | Yes | Yes | Loopback dashboard and `/api/v1/state` expose snake_case issue fields and worker phases. |
-| SSH workers | Yes | Yes | Pending | Needs disposable Docker or real SSH e2e proof before production use. |
+| SSH workers | Yes | Yes | No | Pilot-only until disposable Docker or real-host e2e is available; local execution remains the default ready path. |
 | CI gates | Yes | N/A | Yes | GitHub Actions `CI` run `28730864706` passed `make verify`. |
 | Local packaging/install | Yes | N/A | Yes | `make verify`, `make install-local`, and installed CLI help smoke are verified locally. |
 | Codex protocol drift check | Yes | N/A | Yes | `make codex-schema-check` compares canonical generated schemas with committed fixtures. |
@@ -41,7 +41,7 @@ scope.
 - Restart recovery retries interrupted active workers; it does not resume old Codex processes.
 - The dashboard is observability-only.
 - PR handoff is draft-only and does not auto-merge or move issues to `Done`.
-- SSH workers should remain pilot-only until e2e evidence is recorded here.
+- SSH workers remain pilot-only until e2e evidence is recorded here.
 
 ## Live Pilot Evidence
 
@@ -88,3 +88,15 @@ scope.
   canonical JSON against `schemas/codex-app-server`.
 - Note: Codex printed a non-blocking PATH-alias warning in the sandbox; schema generation and
   comparison still completed successfully.
+
+### SSH Workers
+
+- Unit verification: `GOCACHE=/private/tmp/symphony-go-build-cache go test -count=1 ./internal/sshworker ./internal/agent` passed.
+- Live e2e status: not available on this Mac during readiness setup.
+- Evidence:
+  - Docker daemon/socket was unavailable at `$HOME/.docker/run/docker.sock`.
+  - `SYMPHONY_LIVE_SSH_WORKER_HOSTS` was unset.
+  - Localhost SSH was reachable only far enough to fail unattended authentication with
+    `Permission denied (publickey,password,keyboard-interactive)`.
+- Decision: SSH workers are implemented and unit-tested, but remain pilot-only until a disposable
+  Docker worker or real configured SSH host is available.
