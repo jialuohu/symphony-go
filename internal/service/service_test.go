@@ -470,6 +470,10 @@ Work on {{ issue.identifier }} attempt {{ attempt }}.
 		body, err := os.ReadFile(smokeFile)
 		return err == nil && strings.Contains(string(body), "attempt 1")
 	})
+	eventually(t, 2*time.Second, func() bool {
+		snapshot := second.Snapshot()
+		return snapshot.Counts["running"] == 0 && snapshot.Counts["retrying"] == 0
+	})
 }
 
 func eventually(t *testing.T, timeout time.Duration, check func() bool) {
