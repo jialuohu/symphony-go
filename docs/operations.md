@@ -74,25 +74,27 @@ manifest; do not commit transient manifests.
 5. Add a Linear comment to each issue with workspace path, changed file, verification output,
    commit hash, and push result, then move each issue to `Done`.
 
-## MCP-Assisted Planner Flow
+## MCP-Assisted Pilot Checklist
 
-Use `symphony mcp` when Codex has the Symphony MCP server installed and the same work would otherwise
+Use `symphony mcp` when Codex has the Symphony MCP server installed and a pilot would otherwise
 require repeated shell commands. The MCP server is a planner/operator adapter; it is not the
-scheduler, and it must not be used by workers to create follow-up Linear issues from inside an issue
+scheduler, and workers must not use it to create follow-up Linear issues from inside an issue
 workspace.
 
-Recommended Codex tool flow:
-
-1. Call `symphony_create_issue` or `symphony_create_issue_batch` with the workflow path and
-   `dry_run: true` or with `dry_run` omitted.
-2. Review the returned payloads for title, description, state, labels, team key, project slug,
-   acceptance criteria, and verification command.
-3. Call the same tool with `dry_run: false` and `confirm: true` only after the payloads are approved
-   for live Linear creation.
-4. Start or refresh the daemon separately, then use `symphony_state` and `symphony_refresh` for
-   structured monitoring instead of hand-writing `curl` commands.
-5. Use `symphony_handoff_summary` to inspect selected workspace changes before applying a manual
-   handoff with explicit include paths.
+1. Confirm each pilot issue has low-risk scope, clear acceptance criteria, one verification command,
+   and non-overlapping file paths.
+2. Dry-run `symphony_create_issue` or `symphony_create_issue_batch` with the workflow path and
+   `dry_run: true`, or with `dry_run` omitted.
+3. Review the returned payloads for title, description, active state, required labels, team key,
+   project slug, acceptance criteria, and verification command.
+4. Create live issues only by rerunning the reviewed call with `dry_run: false` and `confirm: true`;
+   record the returned issue identifiers and URLs.
+5. Run or refresh the scheduler separately, then use `symphony_state` and `symphony_refresh` to watch
+   running counts, issue identifiers, session IDs, workspace paths, and retry rows.
+6. Use `symphony_handoff_summary` to inspect selected workspace changes before applying a manual
+   handoff with explicit include paths and rerunning the issue verification command.
+7. Stop the pilot if MCP tools or credentials are missing, issue scopes overlap, a worker requests
+   user input, an unexpected file changes, or verification fails.
 
 Keep the CLI commands in this runbook as the fallback path. If the MCP server is not visible in the
 current Codex thread, use the CLI directly rather than blocking the pilot on MCP setup.
