@@ -9,9 +9,13 @@ and Codex/Linear glue.
 
 ## Status
 
-This is an early V1 implementation intended for local pilot use in trusted repositories. It follows
+This is a V1-ready implementation for trusted solo local use in controlled repositories. It follows
 the upstream Symphony SPEC core and includes the optional HTTP status surface, `linear_graphql`
 client-side tool, and SSH worker pool.
+
+It is not a distributed scheduler or multi-tenant control plane. Run one daemon per Linear
+scope/logs root, keep manual handoff as the default, and keep SSH workers pilot-only until a real
+SSH e2e route is available.
 
 See [docs/readiness.md](docs/readiness.md) for the V1 readiness matrix, live-pilot evidence, and
 known limits.

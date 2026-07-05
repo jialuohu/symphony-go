@@ -2,9 +2,12 @@
 
 ## Status
 
-Symphony Go is V1-ready for trusted solo local use when the checks below are green. It is not a
-distributed service and should not be run as multiple competing daemons against the same Linear
-scope.
+Symphony Go is V1-ready for trusted solo local use as of July 5, 2026. It is not a distributed
+service and should not be run as multiple competing daemons against the same Linear scope.
+
+The ready path is local execution with Linear as the control plane and manual handoff by default.
+SSH workers remain pilot-only until a disposable Docker worker or real SSH host is available for
+e2e validation.
 
 ## Evidence Levels
 
@@ -31,7 +34,7 @@ scope.
 | GitHub draft PR handoff | Yes | Yes | Yes | Opt-in only; draft PR, Linear comment, and review-state transition are covered. |
 | HTTP observability | Yes | Yes | Yes | Loopback dashboard and `/api/v1/state` expose snake_case issue fields and worker phases. |
 | SSH workers | Yes | Yes | No | Pilot-only until disposable Docker or real-host e2e is available; local execution remains the default ready path. |
-| CI gates | Yes | N/A | Yes | GitHub Actions `CI` run `28730864706` passed `make verify`. |
+| CI gates | Yes | N/A | Yes | GitHub Actions `CI` run `28731179586` passed `make verify` on latest `main`. |
 | Local packaging/install | Yes | N/A | Yes | `make verify`, `make install-local`, and installed CLI help smoke are verified locally. |
 | Codex protocol drift check | Yes | N/A | Yes | `make codex-schema-check` compares canonical generated schemas with committed fixtures. |
 
