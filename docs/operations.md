@@ -157,6 +157,25 @@ If the patch contains unrelated files, fails to apply cleanly, or the target ver
 fails, stop and resolve the mismatch before committing. Do not switch to PR handoff unless the
 maintainer intentionally changes the route.
 
+## Five-Issue Scale Pilot Handoff Checklist
+
+Use this checklist after a five-issue scale pilot finishes and before applying worker output to the
+target repository.
+
+1. Collect all five worker reports and confirm each report names the issue key, isolated workspace,
+   changed files, verification command, result, and blockers.
+2. Confirm each changed file is inside that issue's scope, then group reports by path to identify
+   overlaps or ordering dependencies.
+3. Stop before applying anything if a worker reports a blocker, an unexpected file, a failed
+   verification command, or an overlapping edit without a clear review order.
+4. Generate and inspect one patch per issue with explicit `--include` paths from the worker report.
+5. From the target repository, run `git apply --check` for the reviewed patch, then apply that issue
+   through `go run ./cmd/symphony handoff --apply` with the same explicit includes.
+6. Rerun that issue's verification command after each apply and record the result before reviewing
+   the next issue.
+7. After all five handoffs are applied, run the pilot-level verification command, check
+   `git status --short` and `git diff --check`, then commit or continue review manually.
+
 ## Live Draft PR Handoff Checklist
 
 Use live PR handoff only for a pilot issue with explicit file scope and a clear verification command.

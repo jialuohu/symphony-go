@@ -35,6 +35,21 @@ scope.
 | Local packaging/install | Yes | N/A | Yes | `make verify`, `make install-local`, and installed CLI help smoke are verified locally. |
 | Codex protocol drift check | Yes | N/A | Yes | `make codex-schema-check` compares canonical generated schemas with committed fixtures. |
 
+## Final Readiness Audit
+
+Before declaring V1 ready, confirm:
+
+- Every non-limit row in the readiness matrix has current implementation, test, and live evidence.
+- Any row without live evidence is called out as a V1 limit or pilot-only capability.
+- `go test ./...`, `make verify`, and `make codex-schema-check` pass from a clean local run.
+- At least one live Linear-to-Codex-to-handoff pilot completes without unexpected approval or
+  user-input stalls.
+- Restart recovery has current evidence showing no stale running or retrying workers after recovery.
+- Manual handoff and opt-in draft PR handoff evidence are current; no auto-merge or automatic
+  `Done` transition is enabled.
+- Operational limits are explicit: one daemon per Linear scope/logs root, observability-only
+  dashboard, and SSH workers pilot-only until e2e evidence exists.
+
 ## V1 Limits
 
 - Scheduler state is local to one logs root and is not distributed locking.

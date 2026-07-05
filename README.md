@@ -65,6 +65,19 @@ export LINEAR_API_KEY="<your-linear-api-key>"
 go run ./cmd/symphony --port 4000 ./WORKFLOW.md
 ```
 
+### Local Launch Quick Reference
+
+For a manual local Symphony run:
+
+```bash
+source $HOME/.config/symphony/env
+go run ./cmd/symphony --port 4000 ./WORKFLOW.md
+```
+
+Then open `http://127.0.0.1:4000/` to watch scheduler state, worker activity, and issue status.
+Use `Ctrl-C` to stop the run. Worker output and persisted scheduler state stay under `./log` unless
+`--logs-root` is set.
+
 The dashboard and JSON API bind to loopback:
 
 - `http://127.0.0.1:4000/`

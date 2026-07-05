@@ -35,3 +35,15 @@ Use this checklist to validate a manual pilot where three ready issues are queue
 - Let one worker finish or fail, then confirm the waiting issue starts only after capacity is available.
 - If the waiting issue does not start, record the observed `phase`, retry the queue dispatch or worker start, and capture the new `/api/v1/state` values.
 - Mark the pilot valid only after recording the two-running/one-waiting behavior, the retrying outcome if needed, and each worker's final verification result.
+
+## Five-Issue Scale Pilot Checklist
+
+Use this checklist to validate dispatch and queue behavior when five ready issues are queued for a two-worker Symphony scale pilot.
+
+- Prepare five low-risk issues with `codex-ready` and `symphony` labels, clear acceptance criteria, and no credential or user-input dependencies.
+- Confirm the run is limited to two concurrent workers before dispatching the five-issue queue.
+- Dispatch all five issues and record `/api/v1/state` with `counts.running`, active `issue.identifier` values, and each worker `phase`.
+- Confirm exactly two workers run immediately and the remaining three issues stay out of `running` until capacity opens.
+- After each worker finishes or fails, confirm one waiting issue starts only when capacity becomes available and total running workers never exceeds two.
+- Record the observed start order, final state, verification result, and blockers for all five issues.
+- Mark the pilot valid only after confirming all five issues reached a terminal worker state with no dispatch, queue, isolation, or verification gaps.

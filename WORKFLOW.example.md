@@ -3,9 +3,13 @@ tracker:
   kind: linear
   api_key: $LINEAR_API_KEY
   project_slug: "replace-with-linear-project-slug"
+  # Safety: Symphony should only pick up explicitly labeled ready issues.
+  # Keep these labels narrow and apply them intentionally.
   required_labels:
     - codex-ready
     - symphony
+  # Eligible states should represent work that is ready for a Symphony worker.
+  # The required labels above still gate every selected issue.
   active_states:
     - Ready
     - In Progress
@@ -67,5 +71,6 @@ Attempt: {{ attempt }}
 Rules:
 - Work only in the current issue workspace.
 - Implement the requested issue and verify with the repo's relevant tests.
+- Only run issues that are explicitly labeled and in a configured ready state.
 - Use Linear comments and PR links as review evidence when tools are available.
 - If requirements are ambiguous or blocked by missing credentials/approvals, stop and report the blocker.
