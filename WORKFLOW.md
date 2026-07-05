@@ -31,10 +31,10 @@ hooks:
   before_run: |
     git status --short || true
 agent:
-  max_concurrent_agents: 2
+  max_concurrent_agents: 4
   max_concurrent_agents_by_state:
-    Todo: 2
-    In Progress: 2
+    Todo: 4
+    In Progress: 4
   max_turns: 1
   max_retry_backoff_ms: 300000
 codex:
@@ -60,7 +60,7 @@ Attempt: {{ attempt }}
 
 Rules:
 - Work only in the current issue workspace.
-- This pilot is documentation-only unless the issue explicitly says otherwise.
+- Code changes are allowed when they are within the issue scope.
 - Do not create or modify additional Linear objects.
 - If requirements are ambiguous, credentials are missing, or Codex asks for approval/user input, stop and report the blocker.
 - Before finishing, run the smallest relevant verification command and report the result.

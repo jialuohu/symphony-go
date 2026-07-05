@@ -1,4 +1,8 @@
-# Pilots
+# Pilot Evidence Checklists
+
+These checklists preserve earlier validation patterns. Current production operation uses the
+four-worker defaults in `WORKFLOW.md`; use these only when intentionally reproducing an older
+limited-capacity validation.
 
 ## Two-Worker Symphony Run Checklist
 

@@ -76,14 +76,13 @@ func TestMCPWorkflowInitDefaultsToDryRun(t *testing.T) {
 		"project_slug": "pilot-slug",
 		"team_key":     "JH",
 		"port":         4012,
-		"concurrency":  2,
 	})
 
 	if result["dry_run"] != true || result["output"] != output || result["target_root"] != targetRoot {
 		t.Fatalf("bad dry-run result: %#v", result)
 	}
 	workflowText := result["workflow"].(string)
-	if !strings.Contains(workflowText, `project_slug: "pilot-slug"`) || !strings.Contains(workflowText, "max_concurrent_agents: 2") {
+	if !strings.Contains(workflowText, `project_slug: "pilot-slug"`) || !strings.Contains(workflowText, "max_concurrent_agents: 4") {
 		t.Fatalf("bad workflow text:\n%s", workflowText)
 	}
 	if _, err := os.Stat(output); !errors.Is(err, os.ErrNotExist) {

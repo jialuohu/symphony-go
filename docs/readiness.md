@@ -2,8 +2,9 @@
 
 ## Status
 
-Symphony Go is V1-ready for trusted solo local use as of July 5, 2026. It is not a distributed
-service and should not be run as multiple competing daemons against the same Linear scope.
+Symphony Go is production-ready for trusted solo local use in controlled repositories as of July 5,
+2026. It is not a distributed service and should not be run as multiple competing daemons against
+the same Linear scope.
 
 The ready path is local execution with Linear as the control plane and manual handoff by default.
 SSH workers are live-proven over localhost SSH and should still be validated per remote host pool
@@ -28,7 +29,7 @@ before unattended remote work.
 | Workspace isolation | Yes | Yes | Yes | Per-issue workspaces, sanitized issue paths, hooks, and cleanup safety are covered. |
 | Codex app-server stdio client | Yes | Yes | Yes | Uses JSONL/JSON-RPC over stdio and blocks unexpected approval/user-input stalls. |
 | `linear_graphql` client-side tool | Yes | Yes | Pilot-proven | Uses configured Linear auth and returns structured failures. |
-| Global and per-state concurrency | Yes | Yes | Yes | Live pilots have covered two-worker and three-issue queue behavior. |
+| Global and per-state concurrency | Yes | Yes | Yes | Production default is four local workers; live runs have covered multi-worker queue behavior. |
 | Retry and reconciliation | Yes | Yes | Yes | Includes finalizing handoff race fix and retry cleanup. |
 | Restart recovery | Yes | Yes | Yes | Live-proven by `ABC-17`; interrupted active worker recovered as attempt 1 and completed without stale running or retry rows. |
 | Manual handoff | Yes | Yes | Yes | Default for solo-maintainer operation. |
@@ -43,12 +44,12 @@ before unattended remote work.
 
 ## Final Readiness Audit
 
-Before declaring V1 ready, confirm:
+Before widening production use, confirm:
 
 - Every non-limit row in the readiness matrix has current implementation, test, and live evidence.
-- Any row without live evidence is called out as a V1 limit or pilot-only capability.
+- Any row without live evidence is called out as a limit or separately validated capability.
 - `go test ./...`, `make verify`, and `make codex-schema-check` pass from a clean local run.
-- At least one live Linear-to-Codex-to-handoff pilot completes without unexpected approval or
+- At least one live Linear-to-Codex-to-handoff run completes without unexpected approval or
   user-input stalls.
 - Restart recovery has current evidence showing no stale running or retrying workers after recovery.
 - Manual handoff and opt-in draft PR handoff evidence are current; no auto-merge or automatic
@@ -57,7 +58,7 @@ Before declaring V1 ready, confirm:
   Linear batch: reviewed issue payloads, live issue keys, daemon pickup, worker isolation, scoped
   handoff, final verification, and clean terminal scheduler state.
 - Codex MCP adapter has fresh-thread tool-list evidence, unit evidence for scoped handoff summaries,
-  and live closeout evidence before it replaces CLI commands in a live pilot.
+  and live closeout evidence before it replaces CLI commands in production operation.
 - Operational limits are explicit: one daemon per Linear scope/logs root, observability-only
   dashboard, and per-host SSH validation before remote worker pools.
 

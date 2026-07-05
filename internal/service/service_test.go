@@ -131,6 +131,36 @@ func TestRunMainWorkflowInitWritesOutputFile(t *testing.T) {
 	}
 }
 
+func TestRunMainWorkflowInitDefaultsToProductionConcurrency(t *testing.T) {
+	targetRoot := t.TempDir()
+	output := filepath.Join(t.TempDir(), "WORKFLOW.md")
+
+	code := RunMain([]string{
+		"workflow", "init",
+		"--target-root", targetRoot,
+		"--output", output,
+		"--project-slug", "pilot-slug",
+		"--team-key", "JH",
+		"--port", "4014",
+	})
+	if code != 0 {
+		t.Fatalf("RunMain returned %d", code)
+	}
+	got, err := os.ReadFile(output)
+	if err != nil {
+		t.Fatalf("read output workflow: %v", err)
+	}
+	for _, expected := range []string{
+		"max_concurrent_agents: 4",
+		"Todo: 4",
+		"In Progress: 4",
+	} {
+		if !strings.Contains(string(got), expected) {
+			t.Fatalf("workflow missing default production concurrency %q:\n%s", expected, got)
+		}
+	}
+}
+
 func TestRunMainWorkflowInitRejectsMissingTargetRoot(t *testing.T) {
 	output := filepath.Join(t.TempDir(), "WORKFLOW.md")
 	code := RunMain([]string{

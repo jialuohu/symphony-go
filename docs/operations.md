@@ -97,18 +97,18 @@ create follow-up Linear issues from inside an issue workspace.
    states are unclear, or the verification command is not runnable.
 
 Keep the CLI commands in this runbook as the fallback path. If the MCP server is not visible in the
-current Codex thread, use the CLI directly rather than blocking the pilot on MCP setup.
+current Codex thread, use the CLI directly rather than blocking the run on MCP setup.
 
-## Pilot run
+## Production Run
 
-Use low-risk Linear issues for local pilot runs before widening the scope.
+Use scoped Linear issues with reviewed acceptance criteria before widening the runnable queue.
 
-1. Choose one or two issues with clear acceptance criteria, non-overlapping file scope, and a
+1. Choose the runnable issues with clear acceptance criteria, non-overlapping file scope, and a
    verification command.
 2. Add only the labels and active state configured in `WORKFLOW.md`, such as `codex-ready`,
    `symphony`, and `Todo`.
-3. Confirm `agent.max_concurrent_agents` is `2`, `agent.max_concurrent_agents_by_state.Todo`
-   is `2`, `agent.max_concurrent_agents_by_state.In Progress` is `2`, and the workspace hooks
+3. Confirm `agent.max_concurrent_agents` is `4`, `agent.max_concurrent_agents_by_state.Todo`
+   is `4`, `agent.max_concurrent_agents_by_state.In Progress` is `4`, and the workspace hooks
    copy only this repo.
 4. Start the local worker from the repository root:
 
@@ -119,11 +119,12 @@ Use low-risk Linear issues for local pilot runs before widening the scope.
 
 5. Check the loopback dashboard at `http://127.0.0.1:4000/` and the JSON state at
    `http://127.0.0.1:4000/api/v1/state` while the issue runs.
-6. Stop after that issue reports its change summary and verification result.
+6. Continue until every expected worker reports its change summary and verification result, then
+   review handoffs one issue at a time.
 
 ## Live Worker State API Checklist
 
-During a live Symphony pilot, refresh `http://127.0.0.1:4000/api/v1/state` and check:
+During a live Symphony run, refresh `http://127.0.0.1:4000/api/v1/state` and check:
 
 1. `counts.running` matches the number of active worker sessions you expect.
 2. Each `running` row has the expected `issue.identifier`.
@@ -155,10 +156,10 @@ During a parallel Symphony run, keep the loopback dashboard and JSON state open 
 5. Finished, blocked, or cancelled issues disappear from `running` after a refresh, and no stale
    workspace/session row remains for a completed worker.
 
-## Crash/Restart Recovery Pilot Checklist
+## Crash/Restart Recovery Checklist
 
 Symphony stores scheduler state at `<logs-root>/orchestrator-state.json`; `--logs-root` defaults to
-`./log`. Use the same workflow file and logs root for the whole pilot.
+`./log`. Use the same workflow file and logs root for the whole run.
 
 1. Start one low-risk eligible issue and record `/api/v1/state` `running`, `retrying`, issue ID,
    attempt, session ID, and workspace path.
@@ -176,10 +177,10 @@ starts a new worker attempt when the issue is still active and eligible.
 
 ## Always-On Daemon Checklist
 
-Use the macOS per-user LaunchAgent for a live pilot only when the workflow will expose exactly the
+Use the macOS per-user LaunchAgent for production operation only when the workflow will expose exactly the
 intended runnable Linear issues.
 
-1. Preflight the control plane: confirm `WORKFLOW.md` labels and active states match the pilot, and
+1. Preflight the control plane: confirm `WORKFLOW.md` labels and active states match the run, and
    no unexpected issue is runnable.
 2. Install the current binary and confirm port `4000` is not occupied by a non-Symphony process:
 
@@ -198,11 +199,11 @@ intended runnable Linear issues.
 
 4. Verify `http://127.0.0.1:4000/api/v1/state` or `symphony_state` returns the expected running,
    retrying, issue identifier, phase, and workspace rows.
-5. During the pilot, refresh state after each worker transition and stop if an unexpected issue,
+5. During the run, refresh state after each worker transition and stop if an unexpected issue,
    stale running row, unexpected retry, approval request, or out-of-scope workspace appears.
 6. Check logs under `~/.local/state/symphony` if launchd reports a failed start or state stops
    updating.
-7. Stop or remove the LaunchAgent when the live pilot is complete or paused:
+7. Stop or remove the LaunchAgent when production operation is complete or paused:
 
    ```bash
    symphony service stop
@@ -214,7 +215,7 @@ The plist lives at `~/Library/LaunchAgents/com.jialuohu.symphony.plist`, sources
 
 ## Linear Board Verification
 
-Before a Symphony pilot, verify the Linear control-plane view without creating or editing Linear
+Before a Symphony run, verify the Linear control-plane view without creating or editing Linear
 objects:
 
 1. Open the Linear workspace `example-linear-workspace` and team `ABC`.
@@ -320,7 +321,7 @@ target repository.
 
 ## Live Draft PR Handoff Checklist
 
-Use live PR handoff only for a pilot issue with explicit file scope and a clear verification command.
+Use live PR handoff only for a scoped issue with explicit file scope and a clear verification command.
 
 1. Confirm the workflow is intentionally running `handoff.mode: github_pr`, with `target_root`,
    `include` or `all`, `github.draft: true`, and `linear.review_state` set.
@@ -347,7 +348,7 @@ and `known_hosts`, so it does not mutate `~/.ssh`.
 
 Keep SSH workers disabled unless a live worker route is available.
 
-1. Run the SSH unit coverage before any live pilot:
+1. Run the SSH unit coverage before any live remote-worker run:
 
    ```bash
    GOCACHE=/private/tmp/symphony-go-build-cache go test -count=1 ./internal/sshworker ./internal/agent
@@ -370,7 +371,7 @@ Keep SSH workers disabled unless a live worker route is available.
 
 ## Codex App-Server Schema Drift
 
-Run the schema drift check before live pilots after upgrading the local Codex CLI:
+Run the schema drift check before production worker runs after upgrading the local Codex CLI:
 
 ```bash
 make codex-schema-check

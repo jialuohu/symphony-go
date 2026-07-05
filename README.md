@@ -9,16 +9,16 @@ and Codex/Linear glue.
 
 ## Status
 
-This is a V1-ready implementation for trusted solo local use in controlled repositories. It follows
-the upstream Symphony SPEC core and includes the optional HTTP status surface, `linear_graphql`
+This is production-ready for trusted solo local use in controlled repositories. It follows the
+upstream Symphony SPEC core and includes the optional HTTP status surface, `linear_graphql`
 client-side tool, and SSH worker pool.
 
 It is not a distributed scheduler or multi-tenant control plane. Run one daemon per Linear
 scope/logs root, keep manual handoff as the default, and validate each new SSH worker pool route
 before using it for unattended work.
 
-See [docs/readiness.md](docs/readiness.md) for the V1 readiness matrix, live-pilot evidence, and
-known limits.
+See [docs/readiness.md](docs/readiness.md) for the readiness matrix, live-run evidence, and known
+limits.
 
 ## Requirements
 
@@ -42,7 +42,7 @@ a CLI build.
 GitHub Actions runs the same `make verify` gate on pushes to `main` and pull requests. Live Linear
 and SSH checks remain manual because they require external credentials and disposable resources.
 
-Before live pilots after upgrading the local Codex CLI, check app-server protocol drift:
+Before production runs after upgrading the local Codex CLI, check app-server protocol drift:
 
 ```bash
 make codex-schema-check
@@ -118,15 +118,15 @@ Defaults:
 The plist references the env file path and does not embed secrets. Use `symphony service stop` to
 stop the daemon and `symphony service uninstall` to remove the LaunchAgent.
 
-### Three-Issue Always-On Batch
+### Always-On Batch Operation
 
-For the pilot operator path, create three independent, low-risk Linear issues with the configured
-ready labels, one verification command each, and non-overlapping file scope. Review each issue
-payload before live creation, then let the always-on LaunchAgent drain the queue from the active
-Linear state. With a two-worker cap, two issues should run immediately while the third waits for
-capacity. Monitor the loopback dashboard or `/api/v1/state`, stop on blockers or unexpected worker
-requests, and close out each issue through reviewed `symphony handoff` output plus its verification
-command before moving Linear state.
+For normal operation, create independent Linear issues with the configured ready labels, one
+verification command each, and non-overlapping file scope. Review each issue payload before live
+creation, then let the always-on LaunchAgent drain the queue from the active Linear state. With the
+default four-worker cap, up to four issues can run immediately while later issues wait for capacity.
+Monitor the loopback dashboard or `/api/v1/state`, stop on blockers or unexpected worker requests,
+and close out each issue through reviewed `symphony handoff` output plus its verification command
+before moving Linear state.
 
 ### Daily Operating Loop
 
@@ -177,8 +177,8 @@ adds optional per-state caps while still respecting the global cap:
 agent:
   max_concurrent_agents: 4
   max_concurrent_agents_by_state:
-    Todo: 1
-    In Progress: 2
+    Todo: 4
+    In Progress: 4
 ```
 
 State keys are matched case-insensitively after trimming whitespace. States without an explicit cap
@@ -227,7 +227,7 @@ symphony workflow init \
   --project-slug replace-with-linear-project-slug \
   --team-key JH \
   --port 4001 \
-  --concurrency 2 \
+  --concurrency 4 \
   --dry-run
 ```
 

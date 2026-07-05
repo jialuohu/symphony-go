@@ -230,10 +230,12 @@ type workflowInitOptions struct {
 	Concurrency int
 }
 
+const defaultWorkflowConcurrency = 4
+
 func runWorkflowInit(args []string) int {
 	fs := flag.NewFlagSet("symphony workflow init", flag.ContinueOnError)
 	fs.SetOutput(os.Stderr)
-	opts := workflowInitOptions{TeamKey: "JH", Port: 4000, Concurrency: 1}
+	opts := workflowInitOptions{TeamKey: "JH", Port: 4000, Concurrency: defaultWorkflowConcurrency}
 	var dryRun bool
 	fs.StringVar(&opts.TargetRoot, "target-root", "", "repository root copied into worker workspaces")
 	fs.StringVar(&opts.Output, "output", "", "workflow file to write")

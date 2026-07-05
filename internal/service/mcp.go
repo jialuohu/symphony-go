@@ -83,7 +83,7 @@ func newMCPServer() *mcpserver.Server {
 				"project_slug": stringSchema("Linear project slug."),
 				"team_key":     stringSchema("Linear team key. Defaults to JH."),
 				"port":         numberSchema("Loopback HTTP observability port. Defaults to 4000."),
-				"concurrency":  numberSchema("Global and per-active-state worker concurrency. Defaults to 1."),
+				"concurrency":  numberSchema("Global and per-active-state worker concurrency. Defaults to 4."),
 				"dry_run":      boolSchema("Render workflow without writing. Defaults to true."),
 				"confirm":      boolSchema("Required with dry_run=false for live file writes."),
 			}, []string{"target_root", "output", "project_slug"}),
@@ -218,7 +218,7 @@ func mcpWorkflowInit(args map[string]any) (any, error) {
 		ProjectSlug: stringArg(args, "project_slug", ""),
 		TeamKey:     stringArg(args, "team_key", "JH"),
 		Port:        intArg(args, "port", 4000),
-		Concurrency: intArg(args, "concurrency", 1),
+		Concurrency: intArg(args, "concurrency", defaultWorkflowConcurrency),
 	}
 	workflowText, err := renderWorkflowInit(opts)
 	if err != nil {
