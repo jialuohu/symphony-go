@@ -364,14 +364,7 @@ func (o *Orchestrator) Snapshot() Snapshot {
 	now := time.Now().UTC()
 	running := make([]domain.RunningEntry, 0, len(o.running))
 	for _, run := range o.running {
-		lastEventAt := run.lastEventAt
-		if lastEventAt.IsZero() {
-			lastEventAt = run.startedAt
-		}
-		lastEvent := strings.TrimSpace(run.lastEvent)
-		if lastEvent == "" {
-			lastEvent = "started"
-		}
+		lastEventAt, lastEvent := runActivityMetadata(run)
 		secondsSinceLastEvent := elapsedSecondsSince(now, lastEventAt)
 		possiblyStalled := false
 		if o.cfg.Codex.StallTimeout > 0 && !lastEventAt.IsZero() {
@@ -582,6 +575,19 @@ func (o *Orchestrator) recordRunActivity(issueID, label string) {
 	}
 	o.running[issueID] = run
 	o.mu.Unlock()
+	_ = o.saveState(context.Background())
+}
+
+func runActivityMetadata(run runningRun) (time.Time, string) {
+	lastEventAt := run.lastEventAt
+	if lastEventAt.IsZero() {
+		lastEventAt = run.startedAt
+	}
+	lastEvent := strings.TrimSpace(run.lastEvent)
+	if lastEvent == "" {
+		lastEvent = "started"
+	}
+	return lastEventAt, lastEvent
 }
 
 func elapsedSecondsSince(now, since time.Time) int64 {
@@ -617,12 +623,15 @@ func (o *Orchestrator) persistedState() PersistedState {
 		return state.Retrying[i].Entry.Identifier < state.Retrying[j].Entry.Identifier
 	})
 	for _, run := range o.running {
+		lastEventAt, lastEvent := runActivityMetadata(run)
 		state.Running = append(state.Running, PersistedRun{
-			Issue:     run.issue,
-			Workspace: run.workspace.Path,
-			Attempt:   run.attempt,
-			Phase:     run.phase,
-			StartedAt: run.startedAt,
+			Issue:       run.issue,
+			Workspace:   run.workspace.Path,
+			Attempt:     run.attempt,
+			Phase:       run.phase,
+			StartedAt:   run.startedAt,
+			LastEventAt: lastEventAt,
+			LastEvent:   lastEvent,
 		})
 	}
 	sort.Slice(state.Running, func(i, j int) bool {

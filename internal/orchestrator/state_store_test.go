@@ -59,6 +59,39 @@ func TestFileStateStoreRoundTrip(t *testing.T) {
 	}
 }
 
+func TestFileStateStoreLoadsRunningWithoutActivityMetadataDefaults(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "orchestrator-state.json")
+	body := []byte(`{
+  "version": 1,
+  "running": [
+    {
+      "issue": {"id": "issue-1", "identifier": "ABC-1", "state": "Todo", "labels": null, "blocked_by": null},
+      "workspace": "/tmp/ABC-1",
+      "attempt": 0,
+      "phase": "running",
+      "started_at": "2026-07-05T10:00:00Z"
+    }
+  ]
+}`)
+	if err := os.WriteFile(path, body, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	store := NewFileStateStore(path)
+
+	loaded, err := store.Load(context.Background())
+	if err != nil {
+		t.Fatalf("Load returned error for legacy state: %v", err)
+	}
+	if len(loaded.Running) != 1 {
+		t.Fatalf("expected one running entry, got %#v", loaded.Running)
+	}
+	lastEventAt, lastEvent := persistedRunActivityMetadata(loaded.Running[0])
+	if !lastEventAt.IsZero() || lastEvent != "" {
+		t.Fatalf("legacy activity metadata defaults = (%v, %q), want zero values", lastEventAt, lastEvent)
+	}
+}
+
 func TestFileStateStoreAtomicSaveReplacesPriorState(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "orchestrator-state.json")

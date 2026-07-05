@@ -611,6 +611,74 @@ func TestRecoverReturnsTrackerRefreshError(t *testing.T) {
 	}
 }
 
+func TestStateStorePersistsRunningActivityMetadata(t *testing.T) {
+	tracker := &fakeTracker{candidates: []domain.Issue{{ID: "1", Identifier: "ABC-1", State: "Todo"}}}
+	runner := newActivityGateRunner()
+	defer runner.release()
+	store := &memoryStateStore{}
+	orch := newTestOrchestratorWithStore(t, tracker, runner, config.AgentConfig{MaxConcurrentAgents: 1, MaxRetryBackoff: time.Minute}, store)
+
+	if err := orch.Tick(context.Background()); err != nil {
+		t.Fatalf("Tick returned error: %v", err)
+	}
+	runner.waitStarted(t)
+	run := waitForPersistedRun(t, store, func(run PersistedRun) bool {
+		return run.Phase == "running"
+	})
+	initial, event := persistedRunActivityMetadata(run)
+	if initial.IsZero() || event != "started" {
+		t.Fatalf("persisted initial activity metadata = (%v, %q), want non-zero started", initial, event)
+	}
+	time.Sleep(20 * time.Millisecond)
+
+	if !runner.emitActivity("item/completed") {
+		t.Fatal("orchestrator did not pass an activity callback to the runner")
+	}
+	run = waitForPersistedRun(t, store, func(run PersistedRun) bool {
+		lastEventAt, lastEvent := persistedRunActivityMetadata(run)
+		return lastEvent == "item/completed" && lastEventAt.After(initial)
+	})
+	lastEventAt, lastEvent := persistedRunActivityMetadata(run)
+	if lastEvent != "item/completed" || !lastEventAt.After(initial) {
+		t.Fatalf("persisted activity metadata = (%v, %q), want event after %v", lastEventAt, lastEvent, initial)
+	}
+}
+
+func TestRecoverConvertsLegacyRunningStateFileToDueRetry(t *testing.T) {
+	dir := t.TempDir()
+	path := dir + "/orchestrator-state.json"
+	body := []byte(`{
+  "version": 1,
+  "running": [
+    {
+      "issue": {"id": "1", "identifier": "ABC-1", "state": "Todo", "labels": null, "blocked_by": null},
+      "workspace": "/tmp/ABC-1",
+      "attempt": 0,
+      "phase": "running",
+      "started_at": "2026-07-05T10:00:00Z"
+    }
+  ]
+}`)
+	if err := os.WriteFile(path, body, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	tracker := &fakeTracker{states: []domain.Issue{{ID: "1", Identifier: "ABC-1", State: "Todo"}}}
+	runner := &recordingRunner{}
+	store := NewFileStateStore(path)
+	orch := newTestOrchestratorWithStore(t, tracker, runner, config.AgentConfig{MaxConcurrentAgents: 1, MaxRetryBackoff: time.Minute}, store)
+
+	if err := orch.Recover(context.Background()); err != nil {
+		t.Fatalf("Recover returned error for legacy state file: %v", err)
+	}
+	snap := orch.Snapshot()
+	if len(snap.Running) != 0 {
+		t.Fatalf("legacy recovered process should not restore old goroutines as running: %#v", snap.Running)
+	}
+	if len(snap.Retrying) != 1 || snap.Retrying[0].Attempt != 1 || !strings.Contains(snap.Retrying[0].Error, "recovered_after_restart") {
+		t.Fatalf("legacy active running issue was not converted to retry: %#v", snap.Retrying)
+	}
+}
+
 func TestStateStorePersistsRunningAndFinalizingPhases(t *testing.T) {
 	tracker := &fakeTracker{candidates: []domain.Issue{{ID: "1", Identifier: "ABC-1", State: "Todo"}}}
 	runner := newGateRunner()
@@ -966,6 +1034,27 @@ func (s *memoryStateStore) latest() PersistedState {
 		return PersistedState{}
 	}
 	return s.saves[len(s.saves)-1]
+}
+
+func waitForPersistedRun(t *testing.T, store *memoryStateStore, check func(PersistedRun) bool) PersistedRun {
+	t.Helper()
+	deadline := time.Now().Add(time.Second)
+	var latest PersistedState
+	for time.Now().Before(deadline) {
+		latest = store.latest()
+		for _, run := range latest.Running {
+			if check(run) {
+				return run
+			}
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Fatalf("timed out waiting for persisted running row; latest running=%#v", latest.Running)
+	return PersistedRun{}
+}
+
+func persistedRunActivityMetadata(run PersistedRun) (time.Time, string) {
+	return run.LastEventAt, run.LastEvent
 }
 
 func eventuallyOrchestrator(t *testing.T, check func() bool) {

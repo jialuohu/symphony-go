@@ -33,11 +33,13 @@ type PersistedRetry struct {
 }
 
 type PersistedRun struct {
-	Issue     domain.Issue `json:"issue"`
-	Workspace string       `json:"workspace"`
-	Attempt   int          `json:"attempt"`
-	Phase     string       `json:"phase"`
-	StartedAt time.Time    `json:"started_at"`
+	Issue       domain.Issue `json:"issue"`
+	Workspace   string       `json:"workspace"`
+	Attempt     int          `json:"attempt"`
+	Phase       string       `json:"phase"`
+	StartedAt   time.Time    `json:"started_at"`
+	LastEventAt time.Time    `json:"last_event_at"`
+	LastEvent   string       `json:"last_event"`
 }
 
 type FileStateStore struct {
