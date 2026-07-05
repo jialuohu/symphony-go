@@ -75,6 +75,51 @@ go run ./cmd/symphony handoff \
 Use repeatable `--include` patterns for additional files. Use `--all` only after checking that the
 workspace is not stale.
 
+## Solo No-PR Handoff
+
+Use this path when one maintainer is reviewing a finished worker and the issue does not need a
+GitHub PR. The worker should report only the issue key, isolated workspace, changed files,
+verification command, result, and blockers. It should not create branches, open PRs, push commits, or
+modify Linear objects.
+
+1. Confirm the worker report matches the issue scope and names the exact files expected for handoff.
+2. Confirm the target repository has no unrelated local changes, or record why those changes are
+   safe to keep while applying the worker output.
+3. Generate one patch from the isolated workspace with explicit `--include` paths:
+
+   ```bash
+   go run ./cmd/symphony handoff \
+     --workspace $HOME/symphony-workspaces/<issue-key> \
+     --target $HOME/codes/symphony-go \
+     --include docs/operations.md \
+     --patch /tmp/<issue-key>.patch
+   ```
+
+4. Inspect the patch. The generated patch is reviewer-oriented and names both `target/` and
+   `workspace/`, so treat it as evidence instead of the apply mechanism:
+
+   ```bash
+   sed -n '1,220p' /tmp/<issue-key>.patch
+   ```
+
+5. Apply the reviewed file through Symphony's scoped handoff command:
+
+   ```bash
+   go run ./cmd/symphony handoff \
+     --workspace $HOME/symphony-workspaces/<issue-key> \
+     --target $HOME/codes/symphony-go \
+     --include docs/operations.md \
+     --apply
+   ```
+
+6. Rerun the issue verification command from the target repository.
+7. Review `git status --short` and `git diff --check`, then commit directly to the maintainer branch
+   with a message that names the issue key and outcome.
+
+If the patch contains unrelated files, fails to apply cleanly, or the target verification command
+fails, stop and resolve the mismatch before committing. Do not switch to PR handoff unless the
+maintainer intentionally changes the route.
+
 ## Live Draft PR Handoff Checklist
 
 Use live PR handoff only for a pilot issue with explicit file scope and a clear verification command.

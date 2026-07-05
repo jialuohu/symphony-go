@@ -1,15 +1,16 @@
 # Pilots
 
-## Normal Workflow Two-Worker Validation
+## Two-Worker Symphony Run Checklist
 
-Use this checklist to validate a two-worker dispatch through the normal `WORKFLOW.md` path.
+Use this checklist to validate a pilot that dispatches exactly two Symphony workers.
 
-- Confirm `WORKFLOW.md` is the active workflow file and still sets `agent.max_concurrent_agents: 2`.
-- Start from two small `codex-ready` and `symphony` issues that can run without credentials or extra user input.
-- Confirm each worker receives an isolated workspace under the configured `workspace.root`.
-- Confirm both workers run through the normal `after_create`, `before_run`, and `codex app-server` path.
-- Confirm each worker reports its issue key, changed files, verification command, result, and blockers.
-- Treat the pilot as valid only after reviewing both worker reports and recording any dispatch, isolation, or verification failures.
+- Prepare two low-risk issues with `codex-ready` and `symphony` labels, clear acceptance criteria, and no credential or user-input dependencies.
+- Confirm `WORKFLOW.md` is active and sets `agent.max_concurrent_agents: 2`.
+- Start one run and record the observed running count, issue keys, states, and workspace paths.
+- Verify both workers run through the normal `after_create`, `before_run`, and `codex app-server` path.
+- Confirm each worker uses a separate workspace and changes only files allowed by its issue.
+- Confirm each worker reports changed files, verification command, result, and blockers.
+- Mark the pilot valid only after reviewing both worker reports and recording any dispatch, isolation, or verification failures.
 
 ## Parallel Worker Handoff Checklist
 
