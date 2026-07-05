@@ -26,7 +26,7 @@ scope.
 | `linear_graphql` client-side tool | Yes | Yes | Pilot-proven | Uses configured Linear auth and returns structured failures. |
 | Global and per-state concurrency | Yes | Yes | Yes | Live pilots have covered two-worker and three-issue queue behavior. |
 | Retry and reconciliation | Yes | Yes | Yes | Includes finalizing handoff race fix and retry cleanup. |
-| Restart recovery | Yes | Yes | Pending | Needs one crash/restart live pilot before marking live-proven. |
+| Restart recovery | Yes | Yes | Yes | Live-proven by `ABC-17`; interrupted active worker recovered as attempt 1 and completed without stale running or retry rows. |
 | Manual handoff | Yes | Yes | Yes | Default for solo-maintainer operation. |
 | GitHub draft PR handoff | Yes | Yes | Yes | Opt-in only; draft PR, Linear comment, and review-state transition are covered. |
 | HTTP observability | Yes | Yes | Yes | Loopback dashboard and `/api/v1/state` expose snake_case issue fields and worker phases. |
@@ -42,3 +42,21 @@ scope.
 - The dashboard is observability-only.
 - PR handoff is draft-only and does not auto-merge or move issues to `Done`.
 - SSH workers should remain pilot-only until e2e evidence is recorded here.
+
+## Live Pilot Evidence
+
+### Restart Recovery
+
+- Issue: `ABC-17` (`Pilot: verify restart recovery workflow`)
+- Logs root: `/private/tmp/symphony-restart-pilot-log`
+- Workspace: `$HOME/symphony-workspaces/ABC-17`
+- State file: `/private/tmp/symphony-restart-pilot-log/orchestrator-state.json`
+- Evidence:
+  - Before interruption, `/api/v1/state` showed one running row for `ABC-17` with phase `running`.
+  - The persisted state file recorded `ABC-17` as a running worker with attempt `0`.
+  - After daemon restart with the same logs root, the persisted state recorded `ABC-17` as a new
+    running attempt `1`.
+  - The worker completed and `/api/v1/state` returned `counts.running == 0` and
+    `counts.retrying == 0`.
+  - The final state file recorded the issue ID in `completed`.
+- Accepted output commit: `47feda2 ABC-17: document restart recovery pilot`
