@@ -32,7 +32,7 @@ scope.
 | HTTP observability | Yes | Yes | Yes | Loopback dashboard and `/api/v1/state` expose snake_case issue fields and worker phases. |
 | SSH workers | Yes | Yes | Pending | Needs disposable Docker or real SSH e2e proof before production use. |
 | CI gates | No | N/A | N/A | Add GitHub Actions before final readiness. |
-| Local packaging/install | Partial | N/A | N/A | Add repeatable `make verify` and `make install-local`. |
+| Local packaging/install | Yes | N/A | Yes | `make verify`, `make install-local`, and installed CLI help smoke are verified locally. |
 | Codex protocol drift check | Partial | N/A | N/A | Schema fixtures exist; add an explicit check/runbook. |
 
 ## V1 Limits
@@ -60,3 +60,11 @@ scope.
     `counts.retrying == 0`.
   - The final state file recorded the issue ID in `completed`.
 - Accepted output commit: `47feda2 ABC-17: document restart recovery pilot`
+
+### Local Packaging And Install
+
+- Verification:
+  - `GOCACHE=/private/tmp/symphony-go-build-cache make verify` passed.
+  - `GOCACHE=/private/tmp/symphony-go-build-cache make install-local` installed
+    `$HOME/.local/bin/symphony`.
+  - `symphony handoff --help` printed usage and exited successfully.

@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"net/http"
@@ -176,6 +177,9 @@ func RunMain(args []string) int {
 	}
 	opts, err := ParseArgs(args)
 	if err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return 0
+		}
 		fmt.Fprintln(os.Stderr, err)
 		return 2
 	}
@@ -221,6 +225,9 @@ func runHandoff(args []string) int {
 	fs.StringVar(&branchPrefix, "branch-prefix", "symphony", "branch prefix for PR handoff")
 	fs.BoolVar(&draft, "draft", true, "create a draft PR")
 	if err := fs.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return 0
+		}
 		return 2
 	}
 	if workspaceRoot == "" {

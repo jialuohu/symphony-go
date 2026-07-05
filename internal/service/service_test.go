@@ -43,6 +43,18 @@ func TestParseArgsRejectsMultipleWorkflowPaths(t *testing.T) {
 	}
 }
 
+func TestRunMainHelpExitsZero(t *testing.T) {
+	if code := RunMain([]string{"--help"}); code != 0 {
+		t.Fatalf("RunMain --help returned %d", code)
+	}
+}
+
+func TestRunMainHandoffHelpExitsZero(t *testing.T) {
+	if code := RunMain([]string{"handoff", "--help"}); code != 0 {
+		t.Fatalf("RunMain handoff --help returned %d", code)
+	}
+}
+
 func TestRunMainHandoffAppliesSelectedFile(t *testing.T) {
 	target := t.TempDir()
 	workspace := t.TempDir()

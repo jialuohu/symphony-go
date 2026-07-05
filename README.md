@@ -28,11 +28,21 @@ known limits.
 ## Build
 
 ```bash
-go test ./...
-go test -race ./...
-go vet ./...
-go build ./cmd/symphony
+make verify
 ```
+
+`make verify` runs formatting, module-tidiness, tests, race tests, vet, diff whitespace checks, and
+a CLI build.
+
+## Local Install
+
+```bash
+make install-local
+symphony handoff --help
+```
+
+`make install-local` installs `symphony` into `${HOME}/.local/bin` by default. Override the install
+directory with `GOBIN=/path/to/bin make install-local`.
 
 ## Run
 
