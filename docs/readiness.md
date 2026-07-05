@@ -160,6 +160,29 @@ Before declaring V1 ready, confirm:
     started the third when capacity opened.
   - Final daemon state returned `counts.running == 0` and `counts.retrying == 0`.
 
+### Fresh-Thread MCP Visibility Recheck
+
+- Date: 2026-07-05
+- Evidence:
+  - `codex-toolbox` setup refreshed `symphony-tools@jialuo-codex-toolbox` and confirmed there is no
+    direct `[mcp_servers.symphony]` override in `$HOME/.codex/config.toml`.
+  - `codex plugin list --marketplace jialuo-codex-toolbox --json` reported
+    `symphony-tools` installed and enabled.
+  - `codex mcp get symphony` reported the plugin-managed wrapper with prompt-gated mutating tools.
+  - Installed `symphony mcp` `tools/list` returned all seven Symphony tools, including
+    `symphony_add_linear_comment` and `symphony_move_linear_issue`.
+  - Installed `symphony mcp` dry-ran `symphony_create_issue` and produced the expected payload for
+    project slug `replace-with-linear-project-slug`, team `ABC`, labels `codex-ready` and `symphony`, state `Todo`, and
+    no Linear mutation.
+  - The active Codex thread still discovered only the older five-tool namespace; exact tool
+    discovery for `symphony_add_linear_comment` and `symphony_move_linear_issue` returned no tools.
+  - Programmatic fresh-thread creation could not be completed from this runtime because
+    `list_projects` and `create_thread` both returned `No handler registered for tool`.
+- Decision: the installed MCP server and toolbox setup are ready. Treat missing closeout tools in
+  this active thread as a Codex runtime/tool-discovery refresh issue. Start a user-created fresh
+  Codex thread for the final in-thread visibility check; until then, use the installed
+  `symphony mcp` JSON-RPC fallback for closeout tools.
+
 ### CLI-Created Batch Orchestration Criteria
 
 Treat a CLI-created batch as live-proven only when the recorded evidence covers the full
