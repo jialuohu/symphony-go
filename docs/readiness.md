@@ -31,7 +31,7 @@ scope.
 | GitHub draft PR handoff | Yes | Yes | Yes | Opt-in only; draft PR, Linear comment, and review-state transition are covered. |
 | HTTP observability | Yes | Yes | Yes | Loopback dashboard and `/api/v1/state` expose snake_case issue fields and worker phases. |
 | SSH workers | Yes | Yes | Pending | Needs disposable Docker or real SSH e2e proof before production use. |
-| CI gates | Yes | N/A | Pending | GitHub Actions workflow is configured; latest run must pass before final readiness. |
+| CI gates | Yes | N/A | Yes | GitHub Actions `CI` run `28730864706` passed `make verify`. |
 | Local packaging/install | Yes | N/A | Yes | `make verify`, `make install-local`, and installed CLI help smoke are verified locally. |
 | Codex protocol drift check | Partial | N/A | N/A | Schema fixtures exist; add an explicit check/runbook. |
 
@@ -68,3 +68,14 @@ scope.
   - `GOCACHE=/private/tmp/symphony-go-build-cache make install-local` installed
     `$HOME/.local/bin/symphony`.
   - `symphony handoff --help` printed usage and exited successfully.
+
+### CI
+
+- Workflow: `.github/workflows/ci.yml`
+- Run: `28730864706`
+- Result: passed
+- Evidence: the `verify` job completed `make verify` successfully.
+- Non-blocking annotations:
+  - `actions/checkout@v4` and `actions/setup-go@v5` currently show a Node 20 deprecation warning
+    while GitHub forces Node 24.
+  - `macos-latest` has a runner-image migration notice.
