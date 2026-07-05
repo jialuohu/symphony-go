@@ -51,8 +51,9 @@ Before declaring V1 ready, confirm:
 - Restart recovery has current evidence showing no stale running or retrying workers after recovery.
 - Manual handoff and opt-in draft PR handoff evidence are current; no auto-merge or automatic
   `Done` transition is enabled.
-- Planner-side issue creation has been dry-run or piloted intentionally before it is used for a
-  larger Linear batch.
+- CLI-created batch orchestration has evidence for the full loop before it is used for a larger
+  Linear batch: reviewed issue payloads, live issue keys, daemon pickup, worker isolation, scoped
+  handoff, final verification, and clean terminal scheduler state.
 - Operational limits are explicit: one daemon per Linear scope/logs root, observability-only
   dashboard, and SSH workers pilot-only until e2e evidence exists.
 
@@ -111,6 +112,27 @@ Before declaring V1 ready, confirm:
     `replace-with-linear-project-slug`, team `ABC`, labels `codex-ready` and `symphony`, and state `In Review`.
   - The live issue was intentionally created in a non-active state so no worker could pick it up.
   - A Linear comment recorded the creation evidence, then the issue was moved to `Done`.
+
+### CLI-Created Batch Orchestration Criteria
+
+Treat a CLI-created batch as live-proven only when the recorded evidence covers the full
+planner-to-worker-to-handoff loop:
+
+- The reviewed `symphony issue create --dry-run` payload or final create command for each issue,
+  including workflow path, team, project, labels, active state, acceptance criteria, and
+  verification command.
+- The resulting Linear issue keys, titles, states, and labels before starting or refreshing the
+  daemon.
+- `/api/v1/state` observations showing that Symphony picked up only the intended ready issues,
+  respected the configured global and per-state concurrency, and assigned isolated workspace paths.
+- Each worker report, including issue key, workspace path, changed files, verification command,
+  verification result, and any blocker.
+- Scoped handoff evidence for each worker output, including reviewed include paths, patch or apply
+  command, and any `git apply --check` or equivalent target-repo check used before applying.
+- Final target-repo verification after all accepted handoffs, using the pilot-level command from
+  the issue acceptance criteria.
+- Final scheduler state showing no stale `running` rows, no unexpected `retrying` rows, and no
+  worker-created follow-up Linear issues.
 
 ### Local Packaging And Install
 

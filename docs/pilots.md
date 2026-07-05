@@ -24,6 +24,18 @@ Use this checklist after a parallel Symphony run before applying worker output t
 - Apply only reviewed patches, then rerun the target repo verification commands from the acceptance criteria.
 - Record the applied workers, skipped workers, verification results, and any follow-up blockers in the pilot summary.
 
+## CLI-Created Linear Batch Pilot Checklist
+
+Use this checklist to validate a Linear batch where Codex created the issues through `symphony issue create`.
+
+- Prepare a small set of independent, low-risk tasks with one concrete acceptance criterion and one verification command each.
+- Review the `symphony issue create --dry-run` payload for every task before creating live Linear issues.
+- Create the issues only through the CLI, then record each issue key, URL, title, acceptance criterion, and verification command.
+- Confirm each issue inherited the `WORKFLOW.md` team, project, labels, and initial active state with no extra Linear objects created.
+- Dispatch only the CLI-created issue keys and confirm each worker starts in its own isolated workspace.
+- Confirm each worker reports changed files, verification result, blockers, and no out-of-scope Linear mutations.
+- Mark the pilot valid only after all created issues reach a reviewable terminal state and the batch summary lists any dispatch, isolation, or verification gaps.
+
 ## Three-Issue Queue Checklist
 
 Use this checklist to validate a manual pilot where three ready issues are queued, two workers run immediately, and the third waits for capacity.

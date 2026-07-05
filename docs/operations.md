@@ -1,29 +1,78 @@
 # Operations
 
-## Planner-Side Linear Issue Creation
+## CLI-Created Linear Batch Runbook
 
-Use `symphony issue create` when Codex intentionally routes a decomposed task batch to
-Symphony. Do not ask workers to create additional Linear issues from inside an issue workspace.
+Use `symphony issue create` when Codex intentionally turns a planned batch into Linear issues for
+Symphony. This is planner-side control-plane work: workers must not create additional Linear issues
+from inside an issue workspace.
+
+### Scope the batch
 
 1. Confirm the work belongs on the Symphony lane: at least three independent, testable tasks or a
    durable unattended batch.
-2. Confirm `WORKFLOW.md` has the intended `tracker.project_slug`, `tracker.team_key`,
-   `tracker.required_labels`, and first runnable `tracker.active_states` value.
-3. Dry-run the issue payload:
+2. Write one issue per independently reviewable change. Each issue needs explicit acceptance
+   criteria, one verification command, non-overlapping file scope, and no credential or user-input
+   dependency for the worker.
+3. Confirm `WORKFLOW.md` has the intended `tracker.project_slug`, `tracker.team_key`,
+   `tracker.required_labels`, first runnable `tracker.active_states` value, and concurrency caps.
+4. Decide whether the new issues should be immediately runnable. Use the workflow's first active
+   state for ready work; use `--state` with a non-active state only when intentionally parking a
+   created issue for later review.
+5. Stop before creation if labels, states, credentials, issue scope, or verification evidence are
+   unclear.
 
-   ```bash
-   source $HOME/.config/symphony/env
-   symphony issue create \
-     --workflow $HOME/codes/symphony-go/WORKFLOW.md \
-     --title "Pilot: document focused orchestration task" \
-     --acceptance "Update only docs/operations.md with the requested checklist" \
-     --verify "go test ./..." \
-     --dry-run
-   ```
+### Dry-run every issue
 
-4. If the payload has clear acceptance criteria and the right labels/state, rerun without
-   `--dry-run` to create the Linear issue.
-5. Start the Symphony daemon only after all intended issues are created and reviewed for scope.
+Run a dry-run for each planned issue and review the JSON payload before any Linear mutation:
+
+```bash
+source $HOME/.config/symphony/env
+symphony issue create \
+  --workflow $HOME/codes/symphony-go/WORKFLOW.md \
+  --title "Pilot: document focused orchestration task" \
+  --acceptance "Update only docs/operations.md with the requested checklist" \
+  --verify "go test ./..." \
+  --dry-run
+```
+
+For longer issue bodies, prefer `--description-file` so acceptance criteria and verification stay
+readable. The dry-run JSON must show the expected title, description, state, labels, team key, and
+project slug. Keep the reviewed dry-run outputs in operator notes or terminal history as the batch
+manifest; do not commit transient manifests.
+
+### Create the reviewed batch
+
+1. Rerun the reviewed commands without `--dry-run`, one issue at a time.
+2. Capture each created issue's JSON output, especially `identifier`, `url`, `state`, `labels`, and
+   `blocked_by`.
+3. Confirm every created issue matches the batch manifest before creating the next one.
+4. Do not start or restart the Symphony daemon until all intended issues are created and reviewed for
+   scope.
+5. If an issue is created with the wrong state, labels, scope, or verification command, stop the
+   batch and fix the Linear control-plane state before creating more issues.
+
+### Release and monitor
+
+1. Confirm the Linear project contains only the intended runnable issues with the configured ready
+   labels and active state.
+2. Start the daemon from the repository root with the intended workflow and logs root.
+3. Watch `http://127.0.0.1:4000/` and `http://127.0.0.1:4000/api/v1/state`.
+4. Confirm `counts.running` never exceeds the configured global or per-state concurrency limits.
+5. Confirm each running row maps to one expected issue identifier, session ID, and isolated
+   workspace path.
+6. Pause the batch before further handoff if a worker reports a blocker, changes files outside its
+   issue scope, requests approval or user input, or leaves an unexpected retry row.
+
+### Close out
+
+1. Collect every worker report and compare it with the batch manifest.
+2. Review and apply worker output one issue at a time with explicit `symphony handoff --include`
+   paths.
+3. Rerun that issue's verification command after each handoff.
+4. After all handoffs are applied, run the batch-level verification command and check for unrelated
+   changes before committing or moving issues to done.
+5. Add a Linear comment to each issue with workspace path, changed file, verification output,
+   commit hash, and push result, then move each issue to `Done`.
 
 ## Pilot run
 
