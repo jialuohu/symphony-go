@@ -7,7 +7,9 @@ Use the first local run for exactly one low-risk Linear issue before widening th
 1. Choose one issue with clear acceptance criteria and a verification command.
 2. Add only the labels and active state configured in `WORKFLOW.md`, such as `codex-ready`,
    `symphony`, and `Todo`.
-3. Confirm `agent.max_concurrent_agents` is `1` and the workspace hooks copy only this repo.
+3. Confirm `agent.max_concurrent_agents` is `2`, `agent.max_concurrent_agents_by_state.Todo`
+   is `2`, `agent.max_concurrent_agents_by_state.In Progress` is `2`, and the workspace hooks
+   copy only this repo.
 4. Start the local worker from the repository root:
 
    ```bash
