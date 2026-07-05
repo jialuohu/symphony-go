@@ -76,6 +76,26 @@ Before declaring V1 ready, confirm:
   - The final state file recorded the issue ID in `completed`.
 - Accepted output commit: `47feda2 ABC-17: document restart recovery pilot`
 
+### Five-Issue Scale Pilot
+
+- Issues:
+  - `ABC-18` (`docs/pilots.md`)
+  - `ABC-19` (`docs/operations.md`)
+  - `ABC-20` (`docs/readiness.md`)
+  - `ABC-21` (`WORKFLOW.example.md`)
+  - `ABC-22` (`README.md`)
+- Logs root: `/private/tmp/symphony-scale-pilot-log`
+- Workspaces: `$HOME/symphony-workspaces/ABC-18` through
+  `$HOME/symphony-workspaces/ABC-22`
+- Evidence:
+  - Initial `/api/v1/state` showed exactly two running workers: `ABC-18` and `ABC-19`.
+  - `ABC-20`, then `ABC-21`, then `ABC-22` started as prior workers finished and capacity opened.
+  - `counts.running` never exceeded `2`.
+  - `counts.retrying` stayed `0` throughout the run.
+  - Final `/api/v1/state` returned `counts.running == 0` and `counts.retrying == 0`.
+  - The final state file recorded all five issue IDs in `completed`.
+- Accepted output commit: `2136dcf docs: record five-issue scale pilot workflow`
+
 ### Local Packaging And Install
 
 - Verification:
