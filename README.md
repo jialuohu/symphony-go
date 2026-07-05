@@ -128,6 +128,22 @@ capacity. Monitor the loopback dashboard or `/api/v1/state`, stop on blockers or
 requests, and close out each issue through reviewed `symphony handoff` output plus its verification
 command before moving Linear state.
 
+### Daily Operating Loop
+
+Use Linear as the source of truth for runnable work. Codex should prepare small issues with clear
+file scope, acceptance criteria, and one verification command, then dry-run any Symphony issue
+creation payload before a live Linear mutation.
+
+Start or check the Symphony daemon, confirm the ready labels and active states match the intended
+queue, and monitor the loopback dashboard or `/api/v1/state` while workers run. Treat unclear
+requirements, missing credentials, unexpected approval prompts, or worker requests for user input as
+blockers that stop the issue instead of expanding scope.
+
+Review each completed workspace with `symphony handoff`, apply only the expected files to the target
+repo, run the issue's verification command, and record the result before moving the Linear issue to
+review or done. Workers should only complete their assigned issue; planner-side Codex handles any
+new issue creation or Linear closeout after review.
+
 ## Safety Posture
 
 Default worker posture is high-trust inside the per-issue workspace:

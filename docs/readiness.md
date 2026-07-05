@@ -56,8 +56,8 @@ Before declaring V1 ready, confirm:
 - CLI-created batch orchestration has evidence for the full loop before it is used for a larger
   Linear batch: reviewed issue payloads, live issue keys, daemon pickup, worker isolation, scoped
   handoff, final verification, and clean terminal scheduler state.
-- Codex MCP adapter has fresh-thread tool-list evidence and live closeout evidence before it
-  replaces CLI commands in a live pilot.
+- Codex MCP adapter has fresh-thread tool-list evidence, unit evidence for scoped handoff summaries,
+  and live closeout evidence before it replaces CLI commands in a live pilot.
 - Operational limits are explicit: one daemon per Linear scope/logs root, observability-only
   dashboard, and per-host SSH validation before remote worker pools.
 
@@ -66,6 +66,9 @@ Before declaring V1 ready, confirm:
 - Fresh-thread visibility: after install or setup changes, a new Codex thread can list
   `symphony_create_issue`, `symphony_create_issue_batch`, `symphony_state`, `symphony_refresh`,
   `symphony_handoff_summary`, `symphony_add_linear_comment`, and `symphony_move_linear_issue`.
+- Handoff-summary readiness: unit coverage verifies selected worker workspace changes, excludes
+  unselected files, and can include a git-style patch; applying changes remains a reviewed manual
+  handoff step.
 - Closeout-tool readiness: both closeout tools have dry-run evidence, live calls require
   `dry_run: false` and `confirm: true`, and read-only Linear evidence confirms the final comment
   or state change.
@@ -130,10 +133,12 @@ Before declaring V1 ready, confirm:
   - The live issue was intentionally created in a non-active state so no worker could pick it up.
   - A Linear comment recorded the creation evidence, then the issue was moved to `Done`.
 
-### MCP Closeout Tools
+### MCP Handoff Summary And Closeout Tools
 
 - Issue: `ABC-28` (`Pilot: validate MCP closeout tools`)
 - Evidence:
+  - `symphony_handoff_summary` is unit-tested for selected workspace changes, change count, changed
+    path reporting, and optional patch output before manual handoff.
   - Installed MCP `tools/list` exposed `symphony_add_linear_comment` and
     `symphony_move_linear_issue`.
   - `symphony_add_linear_comment` dry-run returned without calling Linear, then live comment

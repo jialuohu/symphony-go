@@ -76,29 +76,25 @@ manifest; do not commit transient manifests.
    they are visible: dry-run first, then call `symphony_add_linear_comment` or
    `symphony_move_linear_issue` with `dry_run: false` and `confirm: true`.
 
-## MCP-Assisted Pilot Checklist
+## MCP-First Reviewed Issue Creation Checklist
 
-Use `symphony mcp` when Codex has the Symphony MCP server installed and a pilot would otherwise
-require repeated shell commands. The MCP server is a planner/operator adapter; it is not the
-scheduler, and workers must not use it to create follow-up Linear issues from inside an issue
-workspace.
+Use the Symphony MCP tools first when Codex is planning reviewed Linear issues for Symphony. The
+MCP server is a planner/operator adapter; it is not the scheduler, and workers must not use it to
+create follow-up Linear issues from inside an issue workspace.
 
-1. Confirm each pilot issue has low-risk scope, clear acceptance criteria, one verification command,
-   and non-overlapping file paths.
-2. Dry-run `symphony_create_issue` or `symphony_create_issue_batch` with the workflow path and
-   `dry_run: true`, or with `dry_run` omitted.
-3. Review the returned payloads for title, description, active state, required labels, team key,
-   project slug, acceptance criteria, and verification command.
-4. Create live issues only by rerunning the reviewed call with `dry_run: false` and `confirm: true`;
-   record the returned issue identifiers and URLs.
-5. Run or refresh the scheduler separately, then use `symphony_state` and `symphony_refresh` to watch
-   running counts, issue identifiers, session IDs, workspace paths, and retry rows.
-6. Use `symphony_handoff_summary` to inspect selected workspace changes before applying a manual
-   handoff with explicit include paths and rerunning the issue verification command.
-7. Use `symphony_add_linear_comment` and `symphony_move_linear_issue` for reviewed closeout. Both
-   default to dry-run and require `confirm: true` for live Linear mutations.
-8. Stop the pilot if MCP tools or credentials are missing, issue scopes overlap, a worker requests
-   user input, an unexpected file changes, or verification fails.
+1. Confirm each planned issue has a clear title, exact file scope, acceptance criteria, one
+   verification command, and no credential or user-input dependency for the worker.
+2. Use `symphony_create_issue_batch` for multi-issue plans, or `symphony_create_issue` for one
+   issue, with the workflow path and default dry-run behavior.
+3. Review every returned payload for project slug, team key, state, labels, title, body,
+   acceptance criteria, verification command, and file-scope language.
+4. Revise and dry-run again until the payload is the reviewed issue you intend to create.
+5. Create live Linear issues only by rerunning the reviewed MCP call with `dry_run: false` and
+   `confirm: true`.
+6. Record each returned issue identifier and URL, then confirm the created issues match the reviewed
+   dry-run payloads before refreshing or starting the scheduler.
+7. Stop before any mutation if MCP tools or credentials are missing, issue scopes overlap, labels or
+   states are unclear, or the verification command is not runnable.
 
 Keep the CLI commands in this runbook as the fallback path. If the MCP server is not visible in the
 current Codex thread, use the CLI directly rather than blocking the pilot on MCP setup.
