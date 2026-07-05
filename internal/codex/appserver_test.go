@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -111,6 +112,40 @@ for line in sys.stdin:
 	})
 	if err != nil {
 		t.Fatalf("Run returned error: %v", err)
+	}
+}
+
+func TestRunCallsActivityCallbackForEveryValidServerMessage(t *testing.T) {
+	fake := writeFakeAppServer(t, `
+import json, sys
+for line in sys.stdin:
+    msg = json.loads(line)
+    method = msg.get("method")
+    if method == "initialize":
+        print(json.dumps({"id": msg["id"], "result": {}}), flush=True)
+    elif method == "initialized":
+        pass
+    elif method == "thread/start":
+        print(json.dumps({"method": "thread/started", "params": {"thread": {"id": "thr_1"}}}), flush=True)
+        print(json.dumps({"id": msg["id"], "result": {"thread": {"id": "thr_1"}, "sandbox": {}, "cwd": "."}}), flush=True)
+    elif method == "turn/start":
+        print(json.dumps({"id": msg["id"], "result": {"turn": {"id": "turn_1"}}}), flush=True)
+        print(json.dumps({"method": "item/completed", "params": {"item": {"id": "item_1"}}}), flush=True)
+        print(json.dumps({"method": "turn/completed", "params": {"turn": {"id": "turn_1"}, "status": "completed"}}), flush=True)
+`)
+	var activityCount atomic.Int64
+	client := NewClient(Config{Command: fake, ReadTimeout: 5 * time.Second, TurnTimeout: 5 * time.Second})
+	_, err := client.Run(context.Background(), RunRequest{
+		Workspace:  t.TempDir(),
+		Prompt:     "do work",
+		Codex:      defaultCodexConfig(),
+		OnActivity: func() { activityCount.Add(1) },
+	})
+	if err != nil {
+		t.Fatalf("Run returned error: %v", err)
+	}
+	if got, want := activityCount.Load(), int64(6); got != want {
+		t.Fatalf("activity callback count = %d, want %d", got, want)
 	}
 }
 

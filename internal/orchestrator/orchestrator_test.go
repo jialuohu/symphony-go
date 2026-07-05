@@ -152,6 +152,35 @@ func TestSnapshotReportsRunningPhaseDuringWorkerExecution(t *testing.T) {
 	waitForRunningPhase(t, orch, "running")
 }
 
+func TestWorkerActivityUpdatesRunningLastEventAt(t *testing.T) {
+	tracker := &fakeTracker{candidates: []domain.Issue{{ID: "1", Identifier: "ABC-1", State: "Todo"}}}
+	runner := newActivityGateRunner()
+	defer runner.release()
+	orch := newTestOrchestrator(t, tracker, runner, 1)
+
+	if err := orch.Tick(context.Background()); err != nil {
+		t.Fatalf("Tick returned error: %v", err)
+	}
+	runner.waitStarted(t)
+	waitForRunningPhase(t, orch, "running")
+	snap := orch.Snapshot()
+	if len(snap.Running) != 1 || snap.Running[0].LastEventAt.IsZero() {
+		t.Fatalf("expected running LastEventAt to be initialized, got %#v", snap.Running)
+	}
+	initial := snap.Running[0].LastEventAt
+	time.Sleep(20 * time.Millisecond)
+
+	if !runner.emitActivity() {
+		t.Fatal("orchestrator did not pass an activity callback to the runner")
+	}
+	eventuallyOrchestrator(t, func() bool {
+		snap := orch.Snapshot()
+		return len(snap.Running) == 1 &&
+			snap.Running[0].Phase == "running" &&
+			snap.Running[0].LastEventAt.After(initial)
+	})
+}
+
 func TestWorkerContinuationDoesNotPublishHandoff(t *testing.T) {
 	tracker := &fakeTracker{candidates: []domain.Issue{{ID: "1", Identifier: "ABC-1", State: "Todo"}}}
 	runner := &recordingRunner{}
@@ -809,6 +838,60 @@ func (r *gateRunner) Run(ctx context.Context, issue domain.Issue, ws workspace.W
 }
 
 func (r *gateRunner) release() {
+	r.releaseOnce.Do(func() { close(r.released) })
+}
+
+type activityGateRunner struct {
+	startOnce   sync.Once
+	releaseOnce sync.Once
+	started     chan struct{}
+	released    chan struct{}
+	mu          sync.Mutex
+	onActivity  func()
+}
+
+func newActivityGateRunner() *activityGateRunner {
+	return &activityGateRunner{started: make(chan struct{}), released: make(chan struct{})}
+}
+
+func (r *activityGateRunner) Run(ctx context.Context, issue domain.Issue, ws workspace.Workspace, attempt int) (RunResult, error) {
+	r.startOnce.Do(func() { close(r.started) })
+	select {
+	case <-ctx.Done():
+		return RunResult{}, ctx.Err()
+	case <-r.released:
+		return RunResult{SessionID: "s", ThreadID: "t", TurnID: "u", TurnCount: 1}, nil
+	}
+}
+
+func (r *activityGateRunner) RunWithActivity(ctx context.Context, issue domain.Issue, ws workspace.Workspace, attempt int, onActivity func()) (RunResult, error) {
+	r.mu.Lock()
+	r.onActivity = onActivity
+	r.mu.Unlock()
+	return r.Run(ctx, issue, ws, attempt)
+}
+
+func (r *activityGateRunner) emitActivity() bool {
+	r.mu.Lock()
+	onActivity := r.onActivity
+	r.mu.Unlock()
+	if onActivity == nil {
+		return false
+	}
+	onActivity()
+	return true
+}
+
+func (r *activityGateRunner) waitStarted(t *testing.T) {
+	t.Helper()
+	select {
+	case <-r.started:
+	case <-time.After(time.Second):
+		t.Fatal("runner did not start")
+	}
+}
+
+func (r *activityGateRunner) release() {
 	r.releaseOnce.Do(func() { close(r.released) })
 }
 

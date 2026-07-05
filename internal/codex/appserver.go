@@ -22,9 +22,10 @@ type Config struct {
 }
 
 type RunRequest struct {
-	Workspace string
-	Prompt    string
-	Codex     config.CodexConfig
+	Workspace  string
+	Prompt     string
+	Codex      config.CodexConfig
+	OnActivity func()
 }
 
 type RunResult struct {
@@ -98,6 +99,7 @@ func (c *Client) Run(ctx context.Context, req RunRequest) (RunResult, error) {
 		stdin:       stdin,
 		scanner:     newScanner(stdout),
 		toolHandler: c.cfg.ToolHandler,
+		onActivity:  req.OnActivity,
 	}
 
 	if _, err := session.request(ctx, "initialize", map[string]any{
@@ -189,6 +191,7 @@ type jsonlSession struct {
 	stdin       io.Writer
 	scanner     *bufio.Scanner
 	toolHandler ToolHandler
+	onActivity  func()
 	nextID      int64
 	mu          sync.Mutex
 }
@@ -370,6 +373,9 @@ func (s *jsonlSession) read(ctx context.Context) (map[string]any, error) {
 	case <-ctx.Done():
 		return nil, fmt.Errorf("turn_timeout: %w", ctx.Err())
 	case result := <-ch:
+		if result.err == nil && result.msg != nil && s.onActivity != nil {
+			s.onActivity()
+		}
 		return result.msg, result.err
 	}
 }

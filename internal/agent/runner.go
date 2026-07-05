@@ -44,6 +44,10 @@ func New(template string, cfg config.CodexConfig, client CodexClient, opts ...Op
 }
 
 func (r *Runner) Run(ctx context.Context, issue domain.Issue, ws workspace.Workspace, attempt int) (orchestrator.RunResult, error) {
+	return r.RunWithActivity(ctx, issue, ws, attempt, nil)
+}
+
+func (r *Runner) RunWithActivity(ctx context.Context, issue domain.Issue, ws workspace.Workspace, attempt int, onActivity func()) (orchestrator.RunResult, error) {
 	promptTemplate := r.template
 	if promptTemplate == "" {
 		promptTemplate = "You are working on Linear issue {{ issue.identifier }}.\n\nTitle: {{ issue.title }}\n\n{{ issue.description }}"
@@ -64,7 +68,7 @@ func (r *Runner) Run(ctx context.Context, issue domain.Issue, ws workspace.Works
 			codexCfg.Command = sshworker.RemoteCodexCommand(host, ws.Path, codexCfg.Command, "")
 		}
 	}
-	result, err := r.client.Run(ctx, codex.RunRequest{Workspace: ws.Path, Prompt: prompt, Codex: codexCfg})
+	result, err := r.client.Run(ctx, codex.RunRequest{Workspace: ws.Path, Prompt: prompt, Codex: codexCfg, OnActivity: onActivity})
 	if err != nil {
 		return orchestrator.RunResult{}, err
 	}

@@ -28,6 +28,31 @@ func TestRunnerRendersPromptAndInvokesCodex(t *testing.T) {
 	}
 }
 
+func TestRunnerForwardsActivityCallbackToCodex(t *testing.T) {
+	client := &fakeCodex{}
+	runner := New("Issue {{ issue.identifier }} attempt {{ attempt }}", config.CodexConfig{}, client)
+	called := 0
+	result, err := runner.RunWithActivity(context.Background(), domain.Issue{Identifier: "ABC-1", Title: "Title"}, workspace.Workspace{Path: t.TempDir()}, 3, func() {
+		called++
+	})
+	if err != nil {
+		t.Fatalf("RunWithActivity returned error: %v", err)
+	}
+	if client.prompt != "Issue ABC-1 attempt 3" {
+		t.Fatalf("bad prompt: %q", client.prompt)
+	}
+	if result.SessionID != "s" {
+		t.Fatalf("bad result: %#v", result)
+	}
+	if client.onActivity == nil {
+		t.Fatal("activity callback was not forwarded to Codex")
+	}
+	client.onActivity()
+	if called != 1 {
+		t.Fatalf("activity callback was not preserved, called %d times", called)
+	}
+}
+
 func TestRunnerUsesSSHHostWhenPoolConfigured(t *testing.T) {
 	client := &fakeCodex{}
 	cfg := config.CodexConfig{Command: "codex app-server"}
@@ -64,12 +89,14 @@ func TestRunnerPreservesPreferredSSHHostForIssue(t *testing.T) {
 }
 
 type fakeCodex struct {
-	prompt  string
-	command string
+	prompt     string
+	command    string
+	onActivity func()
 }
 
 func (f *fakeCodex) Run(ctx context.Context, req codex.RunRequest) (codex.RunResult, error) {
 	f.prompt = req.Prompt
 	f.command = req.Codex.Command
+	f.onActivity = req.OnActivity
 	return codex.RunResult{SessionID: "s", ThreadID: "t", TurnID: "u", TurnCount: 1}, nil
 }
