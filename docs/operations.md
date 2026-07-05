@@ -75,30 +75,18 @@ go run ./cmd/symphony handoff \
 Use repeatable `--include` patterns for additional files. Use `--all` only after checking that the
 workspace is not stale.
 
-## Draft PR Handoff
+## Live Draft PR Handoff Checklist
 
-Use PR handoff only for a pilot issue with explicit file scope. Keep `WORKFLOW.md` in manual mode
-unless the run is intentionally testing `handoff.mode: github_pr`.
+Use live PR handoff only for a pilot issue with explicit file scope and a clear verification command.
 
-1. Set `handoff.mode: github_pr` in a temporary workflow or controlled branch.
-2. Set `handoff.target_root` to the local source repo and use `handoff.include` or `handoff.all`.
-3. Keep `handoff.github.draft: true` and `handoff.linear.review_state: In Review`.
-4. Start Symphony and let the final successful worker turn publish the draft PR.
-5. Confirm Linear receives a Symphony comment with the PR URL, branch, changed files, and Codex
-   turn evidence.
-6. Confirm the issue moves to `In Review`, then review and merge the PR manually.
-
-To publish an already completed workspace manually:
-
-```bash
-go run ./cmd/symphony handoff \
-  --workspace $HOME/symphony-workspaces/<issue-key> \
-  --target $HOME/codes/symphony-go \
-  --include docs/operations.md \
-  --pr \
-  --issue-key <issue-key> \
-  --issue-title "Issue title"
-```
+1. Confirm the workflow is intentionally running `handoff.mode: github_pr`, with `target_root`,
+   `include` or `all`, `github.draft: true`, and `linear.review_state` set.
+2. Confirm the worker reports the issue key, isolated workspace path, changed files, verification
+   command, result, and any blockers.
+3. Confirm the selected files match the issue scope before Symphony publishes the draft PR.
+4. Confirm Linear receives the Symphony PR comment with the PR URL, branch, changed files, and
+   Codex turn evidence.
+5. Confirm the issue moves to the configured review state, then review and merge manually.
 
 PR handoff uses deterministic branch names and reuses an existing open PR for that branch when one
 exists. It does not auto-merge, auto-close, or move Linear issues to `Done`.
