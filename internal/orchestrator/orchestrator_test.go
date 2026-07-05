@@ -56,6 +56,55 @@ func TestTickSkipsIssueWithNonTerminalBlocker(t *testing.T) {
 	}
 }
 
+func TestTickEnforcesPerStateConcurrentLimit(t *testing.T) {
+	tracker := &fakeTracker{candidates: []domain.Issue{
+		{ID: "1", Identifier: "ABC-1", State: "Todo"},
+		{ID: "2", Identifier: "ABC-2", State: "Todo"},
+		{ID: "3", Identifier: "ABC-3", State: "Todo"},
+	}}
+	runner := newGateRunner()
+	defer runner.release()
+	orch := newTestOrchestratorWithAgent(t, tracker, runner, config.AgentConfig{
+		MaxConcurrentAgents:        3,
+		MaxRetryBackoff:            time.Minute,
+		MaxConcurrentAgentsByState: map[string]int{"todo": 1},
+	})
+
+	if err := orch.Tick(context.Background()); err != nil {
+		t.Fatalf("Tick returned error: %v", err)
+	}
+	got := dispatchOrder(orch)
+	want := []string{"ABC-1"}
+	if !sameStrings(got, want) {
+		t.Fatalf("dispatch order = %v, want %v", got, want)
+	}
+}
+
+func TestTickAllowsDifferentStatesUnderSeparateCaps(t *testing.T) {
+	tracker := &fakeTracker{candidates: []domain.Issue{
+		{ID: "1", Identifier: "ABC-1", State: "Todo"},
+		{ID: "2", Identifier: "ABC-2", State: "Todo"},
+		{ID: "3", Identifier: "ABC-3", State: "In Progress"},
+		{ID: "4", Identifier: "ABC-4", State: "In Progress"},
+	}}
+	runner := newGateRunner()
+	defer runner.release()
+	orch := newTestOrchestratorWithAgent(t, tracker, runner, config.AgentConfig{
+		MaxConcurrentAgents:        4,
+		MaxRetryBackoff:            time.Minute,
+		MaxConcurrentAgentsByState: map[string]int{"todo": 1, "in progress": 1},
+	})
+
+	if err := orch.Tick(context.Background()); err != nil {
+		t.Fatalf("Tick returned error: %v", err)
+	}
+	got := dispatchOrder(orch)
+	want := []string{"ABC-1", "ABC-3"}
+	if !sameStrings(got, want) {
+		t.Fatalf("dispatch order = %v, want %v", got, want)
+	}
+}
+
 func TestWorkerFailureSchedulesExponentialRetry(t *testing.T) {
 	tracker := &fakeTracker{candidates: []domain.Issue{{ID: "1", Identifier: "ABC-1", State: "Todo"}}}
 	runner := &recordingRunner{err: errors.New("boom")}
@@ -88,6 +137,41 @@ func TestTickDispatchesDueRetryWithStoredAttempt(t *testing.T) {
 	gotAttempts := runner.attempts()
 	if len(gotAttempts) != 1 || gotAttempts[0] != 2 {
 		t.Fatalf("retry dispatched with attempts %v, want [2]", gotAttempts)
+	}
+}
+
+func TestTickLeavesDueRetryQueuedWhenPerStateLimitIsFull(t *testing.T) {
+	tracker := &fakeTracker{states: []domain.Issue{{ID: "2", Identifier: "ABC-2", State: "Todo"}}}
+	runner := newGateRunner()
+	defer runner.release()
+	orch := newTestOrchestratorWithAgent(t, tracker, runner, config.AgentConfig{
+		MaxConcurrentAgents:        2,
+		MaxRetryBackoff:            time.Minute,
+		MaxConcurrentAgentsByState: map[string]int{"todo": 1},
+	})
+	ws, err := orch.workspace.Ensure(domain.Issue{ID: "1", Identifier: "ABC-1", State: "Todo"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	orch.mu.Lock()
+	ctx, cancel := context.WithCancel(context.Background())
+	orch.running["1"] = runningRun{issue: domain.Issue{ID: "1", Identifier: "ABC-1", State: "Todo"}, workspace: ws, cancel: cancel}
+	orch.claimed["1"] = true
+	orch.retrying["2"] = domain.RetryEntry{IssueID: "2", Identifier: "ABC-2", Attempt: 1, DueAt: time.Now().Add(-time.Second)}
+	orch.retryIssues["2"] = domain.Issue{ID: "2", Identifier: "ABC-2", State: "Todo"}
+	orch.mu.Unlock()
+	_ = ctx
+	defer cancel()
+
+	if err := orch.Tick(context.Background()); err != nil {
+		t.Fatalf("Tick returned error: %v", err)
+	}
+	if got := dispatchOrder(orch); len(got) != 0 {
+		t.Fatalf("expected retry not to dispatch, got %v", got)
+	}
+	snap := orch.Snapshot()
+	if len(snap.Retrying) != 1 || snap.Retrying[0].IssueID != "2" {
+		t.Fatalf("expected retry to stay queued, got %#v", snap.Retrying)
 	}
 }
 
@@ -151,15 +235,67 @@ func TestReconcileTerminalStateCancelsAndCleansWorkspace(t *testing.T) {
 	}
 }
 
+func TestReconcileRefreshesActiveRunningState(t *testing.T) {
+	tracker := &fakeTracker{states: []domain.Issue{{ID: "1", Identifier: "ABC-1", State: "In Progress"}}}
+	runner := &recordingRunner{}
+	orch := newTestOrchestratorWithAgent(t, tracker, runner, config.AgentConfig{
+		MaxConcurrentAgents:        2,
+		MaxRetryBackoff:            time.Minute,
+		MaxConcurrentAgentsByState: map[string]int{"todo": 1},
+	})
+	ws, err := orch.workspace.Ensure(domain.Issue{ID: "1", Identifier: "ABC-1", State: "Todo"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	orch.mu.Lock()
+	ctx, cancel := context.WithCancel(context.Background())
+	orch.running["1"] = runningRun{issue: domain.Issue{ID: "1", Identifier: "ABC-1", State: "Todo"}, workspace: ws, cancel: cancel}
+	orch.claimed["1"] = true
+	orch.mu.Unlock()
+	defer cancel()
+	_ = ctx
+
+	if err := orch.Reconcile(context.Background()); err != nil {
+		t.Fatalf("Reconcile returned error: %v", err)
+	}
+	snap := orch.Snapshot()
+	if len(snap.Running) != 1 || snap.Running[0].State != "In Progress" {
+		t.Fatalf("expected active running state to refresh, got %#v", snap.Running)
+	}
+}
+
 func newTestOrchestrator(t *testing.T, tracker *fakeTracker, runner Runner, max int) *Orchestrator {
+	t.Helper()
+	return newTestOrchestratorWithAgent(t, tracker, runner, config.AgentConfig{MaxConcurrentAgents: max, MaxRetryBackoff: time.Minute})
+}
+
+func newTestOrchestratorWithAgent(t *testing.T, tracker *fakeTracker, runner Runner, agent config.AgentConfig) *Orchestrator {
 	t.Helper()
 	root := t.TempDir()
 	cfg := config.ServiceConfig{
 		Tracker: config.TrackerConfig{ActiveStates: []string{"Todo", "In Progress"}, TerminalStates: []string{"Done", "Closed"}},
-		Agent:   config.AgentConfig{MaxConcurrentAgents: max, MaxRetryBackoff: time.Minute},
+		Agent:   agent,
 	}
 	manager := workspace.NewManager(config.WorkspaceConfig{Root: root}, config.HooksConfig{Timeout: time.Second})
 	return New(cfg, tracker, manager, runner)
+}
+
+func dispatchOrder(orch *Orchestrator) []string {
+	orch.mu.Lock()
+	defer orch.mu.Unlock()
+	return append([]string(nil), orch.dispatchOrder...)
+}
+
+func sameStrings(left, right []string) bool {
+	if len(left) != len(right) {
+		return false
+	}
+	for i := range left {
+		if left[i] != right[i] {
+			return false
+		}
+	}
+	return true
 }
 
 type fakeTracker struct {
@@ -224,6 +360,28 @@ func (r *blockingRunner) Run(ctx context.Context, issue domain.Issue, ws workspa
 	<-ctx.Done()
 	close(r.released)
 	return RunResult{}, ctx.Err()
+}
+
+type gateRunner struct {
+	releaseOnce sync.Once
+	released    chan struct{}
+}
+
+func newGateRunner() *gateRunner {
+	return &gateRunner{released: make(chan struct{})}
+}
+
+func (r *gateRunner) Run(ctx context.Context, issue domain.Issue, ws workspace.Workspace, attempt int) (RunResult, error) {
+	select {
+	case <-ctx.Done():
+		return RunResult{}, ctx.Err()
+	case <-r.released:
+		return RunResult{SessionID: "s", ThreadID: "t", TurnID: "u", TurnCount: 1}, nil
+	}
+}
+
+func (r *gateRunner) release() {
+	r.releaseOnce.Do(func() { close(r.released) })
 }
 
 func waitForRetry(t *testing.T, orch *Orchestrator, issueID string) {

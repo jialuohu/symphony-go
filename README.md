@@ -65,6 +65,22 @@ criteria are tested on one low-risk issue.
 - Linear issue = one executable Symphony worker task.
 - Required labels such as `codex-ready` and `symphony` determine what the daemon may run.
 
+## Concurrency
+
+`agent.max_concurrent_agents` sets the global worker cap. `agent.max_concurrent_agents_by_state`
+adds optional per-state caps while still respecting the global cap:
+
+```yaml
+agent:
+  max_concurrent_agents: 4
+  max_concurrent_agents_by_state:
+    Todo: 1
+    In Progress: 2
+```
+
+State keys are matched case-insensitively after trimming whitespace. States without an explicit cap
+use only the global cap.
+
 ## Local Smoke Tracker
 
 For tests and disposable local smoke runs, set `tracker.kind: memory` and define explicit issues in

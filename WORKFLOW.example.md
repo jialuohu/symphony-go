@@ -27,6 +27,9 @@ hooks:
     git status --short
 agent:
   max_concurrent_agents: 2
+  max_concurrent_agents_by_state:
+    Ready: 1
+    In Progress: 1
   max_turns: 20
   max_retry_backoff_ms: 300000
 codex:

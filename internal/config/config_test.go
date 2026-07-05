@@ -106,6 +106,33 @@ func TestResolveUsesDefaultLinearAPIKeyEnvWhenUnset(t *testing.T) {
 	}
 }
 
+func TestResolveParsesMaxConcurrentAgentsByState(t *testing.T) {
+	got, err := Resolve(map[string]any{
+		"agent": map[string]any{
+			"max_concurrent_agents_by_state": map[string]any{
+				" Todo ":      1,
+				"In Progress": "2",
+				"Done":        0,
+			},
+		},
+	}, "/tmp/repo/WORKFLOW.md")
+	if err != nil {
+		t.Fatalf("Resolve returned error: %v", err)
+	}
+	want := map[string]int{"todo": 1, "in progress": 2}
+	if len(got.Agent.MaxConcurrentAgentsByState) != len(want) {
+		t.Fatalf("bad by-state caps: %#v", got.Agent.MaxConcurrentAgentsByState)
+	}
+	for state, cap := range want {
+		if got.Agent.MaxConcurrentAgentsByState[state] != cap {
+			t.Fatalf("cap for %q = %d, want %d", state, got.Agent.MaxConcurrentAgentsByState[state], cap)
+		}
+	}
+	if _, ok := got.Agent.MaxConcurrentAgentsByState["done"]; ok {
+		t.Fatalf("non-positive cap should be ignored: %#v", got.Agent.MaxConcurrentAgentsByState)
+	}
+}
+
 func TestResolveEmptyEnvBecomesMissing(t *testing.T) {
 	os.Unsetenv("EMPTY_LINEAR")
 	got, err := Resolve(map[string]any{

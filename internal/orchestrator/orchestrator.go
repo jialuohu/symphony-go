@@ -173,6 +173,12 @@ func (o *Orchestrator) Reconcile(ctx context.Context) error {
 	}
 	for _, issue := range states {
 		if o.isActive(issue.State) {
+			o.mu.Lock()
+			if run, ok := o.running[issue.ID]; ok {
+				run.issue.State = issue.State
+				o.running[issue.ID] = run
+			}
+			o.mu.Unlock()
 			continue
 		}
 		o.mu.Lock()
@@ -245,6 +251,9 @@ func (o *Orchestrator) canDispatchLocked(issue domain.Issue, allowRetrying bool,
 		return false
 	}
 	if !o.isActive(issue.State) || !o.hasRequiredLabels(issue.Labels) || !o.blockersTerminal(issue.BlockedBy) {
+		return false
+	}
+	if !o.hasStateCapacity(issue.State) {
 		return false
 	}
 	return true
@@ -331,6 +340,20 @@ func (o *Orchestrator) maxConcurrent() int {
 	return 10
 }
 
+func (o *Orchestrator) hasStateCapacity(state string) bool {
+	limit, ok := o.cfg.Agent.MaxConcurrentAgentsByState[normalizeState(state)]
+	if !ok || limit <= 0 {
+		return true
+	}
+	running := 0
+	for _, run := range o.running {
+		if normalizeState(run.issue.State) == normalizeState(state) {
+			running++
+		}
+	}
+	return running < limit
+}
+
 func (o *Orchestrator) hasRequiredLabels(labels []string) bool {
 	required := o.cfg.Tracker.RequiredLabels
 	if len(required) == 0 {
@@ -366,13 +389,17 @@ func (o *Orchestrator) isTerminal(state string) bool {
 }
 
 func containsState(states []string, state string) bool {
-	state = strings.ToLower(strings.TrimSpace(state))
+	state = normalizeState(state)
 	for _, candidate := range states {
-		if strings.ToLower(strings.TrimSpace(candidate)) == state {
+		if normalizeState(candidate) == state {
 			return true
 		}
 	}
 	return false
+}
+
+func normalizeState(state string) string {
+	return strings.ToLower(strings.TrimSpace(state))
 }
 
 func sortIssues(issues []domain.Issue) {
