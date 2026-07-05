@@ -28,3 +28,7 @@ type IssueCreateInput struct {
 type IssueCreator interface {
 	CreateIssue(context.Context, IssueCreateInput) (domain.Issue, error)
 }
+
+type IssueResolver interface {
+	ResolveIssue(context.Context, string) (domain.Issue, error)
+}

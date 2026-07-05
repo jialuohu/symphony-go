@@ -72,7 +72,9 @@ manifest; do not commit transient manifests.
 4. After all handoffs are applied, run the batch-level verification command and check for unrelated
    changes before committing or moving issues to done.
 5. Add a Linear comment to each issue with workspace path, changed file, verification output,
-   commit hash, and push result, then move each issue to `Done`.
+   commit hash, and push result, then move each issue to `Done`. Prefer the MCP closeout tools when
+   they are visible: dry-run first, then call `symphony_add_linear_comment` or
+   `symphony_move_linear_issue` with `dry_run: false` and `confirm: true`.
 
 ## MCP-Assisted Pilot Checklist
 
@@ -93,7 +95,9 @@ workspace.
    running counts, issue identifiers, session IDs, workspace paths, and retry rows.
 6. Use `symphony_handoff_summary` to inspect selected workspace changes before applying a manual
    handoff with explicit include paths and rerunning the issue verification command.
-7. Stop the pilot if MCP tools or credentials are missing, issue scopes overlap, a worker requests
+7. Use `symphony_add_linear_comment` and `symphony_move_linear_issue` for reviewed closeout. Both
+   default to dry-run and require `confirm: true` for live Linear mutations.
+8. Stop the pilot if MCP tools or credentials are missing, issue scopes overlap, a worker requests
    user input, an unexpected file changes, or verification fails.
 
 Keep the CLI commands in this runbook as the fallback path. If the MCP server is not visible in the
@@ -168,6 +172,38 @@ Symphony stores scheduler state at `<logs-root>/orchestrator-state.json`; `--log
 
 Recovery does not resume an old Codex process or app-server session. It reconciles tracker state and
 starts a new worker attempt when the issue is still active and eligible.
+
+## Always-On Daemon Checklist
+
+Use the macOS per-user LaunchAgent only after the workflow has zero unexpected runnable issues and
+the local `symphony` binary has been installed.
+
+1. Install the current binary:
+
+   ```bash
+   make install-local
+   ```
+
+2. Confirm port `4000` is not occupied by a non-Symphony process.
+3. Install and start the LaunchAgent:
+
+   ```bash
+   symphony service install
+   symphony service start
+   symphony service status
+   ```
+
+4. Verify `http://127.0.0.1:4000/api/v1/state` or `symphony_state` returns daemon state.
+5. Check logs under `~/.local/state/symphony` if launchd reports a failed start.
+6. Stop or remove it when needed:
+
+   ```bash
+   symphony service stop
+   symphony service uninstall
+   ```
+
+The plist lives at `~/Library/LaunchAgents/com.jialuohu.symphony.plist`, sources
+`~/.config/symphony/env` at runtime, and does not embed secrets.
 
 ## Linear Board Verification
 
@@ -296,22 +332,29 @@ exists. It does not auto-merge, auto-close, or move Linear issues to `Done`.
 Live Linear tests should be skipped unless `LINEAR_API_KEY` is present. Use isolated projects and
 issues and keep cleanup explicit.
 
-SSH worker tests can use Docker-based disposable workers or real hosts through
-`SYMPHONY_LIVE_SSH_WORKER_HOSTS`.
+SSH worker tests can use localhost SSH, Docker-based disposable workers, or real hosts. The current
+live test starts a disposable localhost `sshd` and writes temporary host/client keys, SSH config,
+and `known_hosts`, so it does not mutate `~/.ssh`.
 
 ## SSH Worker Readiness
 
 Keep SSH workers disabled unless a live worker route is available.
 
-1. Prefer a disposable Docker SSH worker for local e2e validation.
-2. If Docker is unavailable, set `SYMPHONY_LIVE_SSH_WORKER_HOSTS` to one or more real hosts that can
-   run `bash`, `ssh -T`, and the configured `codex.command` without interactive authentication.
-3. Run the SSH unit coverage before any live pilot:
+1. Run the SSH unit coverage before any live pilot:
 
    ```bash
    GOCACHE=/private/tmp/symphony-go-build-cache go test -count=1 ./internal/sshworker ./internal/agent
    ```
 
+2. Run the localhost live transport test when the Mac has unattended localhost SSH access:
+
+   ```bash
+   GOCACHE=/private/tmp/symphony-go-build-cache \
+     go test -tags live -run TestLiveSSHWorkerLocalhost ./internal/live
+   ```
+
+3. Prefer a disposable Docker SSH worker or one real host for remote-pool e2e validation after
+   localhost passes.
 4. Use a temporary workflow with `worker.ssh_hosts` and
    `worker.max_concurrent_agents_per_host: 1`.
 5. Confirm the worker uses the SSH command path, the remote workspace path is correct, saturated
@@ -336,8 +379,8 @@ either regenerate fixtures intentionally or update `internal/codex` for protocol
   the same Linear scope as if this were distributed locking.
 - Restart recovery does not resume an in-flight Codex process; interrupted active workers become
   retry candidates after tracker reconciliation.
-- Tracker writes cover planner-side issue creation plus PR handoff comments and review-state
-  transitions; broader Linear mutations are still left to explicit operator action or
-  `linear_graphql`.
+- Tracker writes cover planner-side issue creation, MCP closeout comments, MCP state transitions,
+  and PR handoff comments/review-state transitions; broader Linear editing remains explicit
+  operator action or `linear_graphql`.
 - The dashboard is intentionally minimal and observability-only.
 - PR handoff is opt-in, draft-only, and intentionally does not auto-merge or auto-close issues.

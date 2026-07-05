@@ -114,6 +114,30 @@ func (c *Client) MoveIssueToState(ctx context.Context, issueID, stateName string
 	return nil
 }
 
+func (c *Client) ResolveIssue(ctx context.Context, issueRef string) (domain.Issue, error) {
+	issueRef = strings.TrimSpace(issueRef)
+	if issueRef == "" {
+		return domain.Issue{}, fmt.Errorf("linear_issue_required")
+	}
+	var resp struct {
+		Data struct {
+			Issue map[string]any `json:"issue"`
+		} `json:"data"`
+		Errors []any `json:"errors,omitempty"`
+	}
+	if err := c.do(ctx, issueByIDQuery, map[string]any{"id": issueRef}, &resp); err != nil {
+		return domain.Issue{}, err
+	}
+	if len(resp.Errors) > 0 {
+		return domain.Issue{}, fmt.Errorf("linear_graphql_errors: %v", resp.Errors)
+	}
+	issue := normalizeIssue(resp.Data.Issue)
+	if issue.ID == "" {
+		return domain.Issue{}, fmt.Errorf("linear_issue_not_found: %s", issueRef)
+	}
+	return issue, nil
+}
+
 func (c *Client) CreateIssue(ctx context.Context, input tracker.IssueCreateInput) (domain.Issue, error) {
 	title := strings.TrimSpace(input.Title)
 	if title == "" {
@@ -570,6 +594,13 @@ query IssueTeamStates($issueId: String!, $stateName: String!) {
         pageInfo { hasNextPage endCursor }
       }
     }
+  }
+}`
+
+const issueByIDQuery = `
+query IssueByID($id: String!) {
+  issue(id: $id) {
+    ` + issueFields + `
   }
 }`
 

@@ -6,8 +6,8 @@ Symphony Go is V1-ready for trusted solo local use as of July 5, 2026. It is not
 service and should not be run as multiple competing daemons against the same Linear scope.
 
 The ready path is local execution with Linear as the control plane and manual handoff by default.
-SSH workers remain pilot-only until a disposable Docker worker or real SSH host is available for
-e2e validation.
+SSH workers are live-proven over localhost SSH and should still be validated per remote host pool
+before unattended remote work.
 
 ## Evidence Levels
 
@@ -23,7 +23,7 @@ e2e validation.
 | --- | --- | --- | --- | --- |
 | Workflow parsing and prompt rendering | Yes | Yes | Yes | `WORKFLOW.md` and examples parse YAML front matter and strict prompt templates. |
 | Linear tracker reads | Yes | Yes | Yes | Candidate fetch, refresh, pagination, labels, blockers, and GraphQL errors are covered. |
-| Linear tracker writes | Partial | Yes | Yes | Typed writes currently cover PR handoff comments and review-state transitions. |
+| Linear tracker writes | Yes | Yes | Yes | Typed writes cover PR handoff comments, review-state transitions, MCP closeout comments, and MCP state moves. |
 | Linear issue creation | Yes | Yes | Yes | `symphony issue create` uses workflow project/team/label/state defaults; live-proven by `ABC-23`. |
 | Workspace isolation | Yes | Yes | Yes | Per-issue workspaces, sanitized issue paths, hooks, and cleanup safety are covered. |
 | Codex app-server stdio client | Yes | Yes | Yes | Uses JSONL/JSON-RPC over stdio and blocks unexpected approval/user-input stalls. |
@@ -34,8 +34,9 @@ e2e validation.
 | Manual handoff | Yes | Yes | Yes | Default for solo-maintainer operation. |
 | GitHub draft PR handoff | Yes | Yes | Yes | Opt-in only; draft PR, Linear comment, and review-state transition are covered. |
 | HTTP observability | Yes | Yes | Yes | Loopback dashboard and `/api/v1/state` expose snake_case issue fields and worker phases. |
-| Codex MCP adapter | Yes | Yes | No | Optional stdio MCP server exposes issue creation, daemon state/refresh, and handoff summary tools; live Codex MCP visibility still needs a local install smoke. |
-| SSH workers | Yes | Yes | No | Pilot-only until disposable Docker or real-host e2e is available; local execution remains the default ready path. |
+| Codex MCP adapter | Yes | Yes | Yes | Optional stdio MCP server exposes issue creation, daemon state/refresh, handoff summary, and Linear closeout tools. |
+| SSH workers | Yes | Yes | Yes | Live-proven over disposable localhost `sshd` using temporary keys, SSH config, and `known_hosts`; validate each remote host pool before unattended use. |
+| macOS LaunchAgent daemon | Yes | Yes | Yes | `symphony service install/start/status` runs a per-user LaunchAgent on port `4000` without embedding secrets. |
 | CI gates | Yes | N/A | Yes | GitHub Actions `CI` runs `make verify` on pushes to `main` and pull requests. |
 | Local packaging/install | Yes | N/A | Yes | `make verify`, `make install-local`, and installed CLI help smoke are verified locally. |
 | Codex protocol drift check | Yes | N/A | Yes | `make codex-schema-check` compares canonical generated schemas with committed fixtures. |
@@ -55,10 +56,10 @@ Before declaring V1 ready, confirm:
 - CLI-created batch orchestration has evidence for the full loop before it is used for a larger
   Linear batch: reviewed issue payloads, live issue keys, daemon pickup, worker isolation, scoped
   handoff, final verification, and clean terminal scheduler state.
-- Codex MCP adapter has local install and in-thread visibility evidence before it replaces CLI
-  commands in a live pilot.
+- Codex MCP adapter has local install, tool-list evidence, and live closeout evidence before it
+  replaces CLI commands in a live pilot.
 - Operational limits are explicit: one daemon per Linear scope/logs root, observability-only
-  dashboard, and SSH workers pilot-only until e2e evidence exists.
+  dashboard, and per-host SSH validation before remote worker pools.
 
 ## V1 Limits
 
@@ -69,7 +70,7 @@ Before declaring V1 ready, confirm:
 - MCP is a thin planner/operator adapter over the existing CLI/backend; it is not a distributed
   scheduler or worker runtime.
 - PR handoff is draft-only and does not auto-merge or move issues to `Done`.
-- SSH workers remain pilot-only until e2e evidence is recorded here.
+- SSH workers are not distributed locking; validate one route per remote worker pool before use.
 
 ## Live Pilot Evidence
 
@@ -117,6 +118,19 @@ Before declaring V1 ready, confirm:
     `replace-with-linear-project-slug`, team `ABC`, labels `codex-ready` and `symphony`, and state `In Review`.
   - The live issue was intentionally created in a non-active state so no worker could pick it up.
   - A Linear comment recorded the creation evidence, then the issue was moved to `Done`.
+
+### MCP Closeout Tools
+
+- Issue: `ABC-28` (`Pilot: validate MCP closeout tools`)
+- Evidence:
+  - Installed MCP `tools/list` exposed `symphony_add_linear_comment` and
+    `symphony_move_linear_issue`.
+  - `symphony_add_linear_comment` dry-run returned without calling Linear, then live comment
+    creation succeeded with `dry_run: false` and `confirm: true`.
+  - `symphony_move_linear_issue` dry-run returned without calling Linear, then live state transition
+    to `Done` succeeded with `dry_run: false` and `confirm: true`.
+  - A read-only Linear GraphQL query confirmed `ABC-28` state `Done` and the MCP-posted evidence
+    comment.
 
 ### CLI-Created Batch Orchestration Criteria
 
@@ -169,11 +183,33 @@ planner-to-worker-to-handoff loop:
 ### SSH Workers
 
 - Unit verification: `GOCACHE=/private/tmp/symphony-go-build-cache go test -count=1 ./internal/sshworker ./internal/agent` passed.
-- Live e2e status: not available on this Mac during readiness setup.
+- Live e2e verification:
+  `GOCACHE=/private/tmp/symphony-go-build-cache go test -tags live -run TestLiveSSHWorkerLocalhost ./internal/live`
+  passed.
 - Evidence:
-  - Docker daemon/socket was unavailable at `$HOME/.docker/run/docker.sock`.
-  - `SYMPHONY_LIVE_SSH_WORKER_HOSTS` was unset.
-  - Localhost SSH was reachable only far enough to fail unattended authentication with
-    `Permission denied (publickey,password,keyboard-interactive)`.
-- Decision: SSH workers are implemented and unit-tested, but remain pilot-only until a disposable
-  Docker worker or real configured SSH host is available.
+  - The live test started a disposable localhost `sshd`, generated temporary host/client keys, and
+    generated a temporary SSH config plus temporary `known_hosts` from `ssh-keyscan` without
+    modifying `~/.ssh`.
+  - The worker launched a fake Codex app-server through the real `ssh -T ... bash -lc ...` command
+    path.
+  - The worker wrote an isolated workspace side effect containing `SSH_CONNECTION`, proving the
+    fake app-server ran under SSH rather than local fallback.
+  - Final scheduler state had no stale running or retrying rows.
+- Decision: SSH workers are live-proven for localhost transport; validate each remote worker pool
+  route before unattended remote execution.
+
+### macOS LaunchAgent
+
+- Plist: `$HOME/Library/LaunchAgents/com.jialuohu.symphony.plist`
+- Logs root: `$HOME/.local/state/symphony`
+- Workflow: `$HOME/codes/symphony-go/WORKFLOW.md`
+- Evidence:
+  - Preflight showed port `4000` free and zero runnable `Todo`/`In Progress` issues with
+    `codex-ready` and `symphony` labels.
+  - `symphony service install` wrote the per-user plist.
+  - `symphony service start` succeeded.
+  - `symphony service status` reported `state = running`.
+  - `http://127.0.0.1:4000/api/v1/state` returned `counts.running == 0` and
+    `counts.retrying == 0`.
+  - LaunchAgent arguments source `$HOME/.config/symphony/env` at runtime and
+    do not embed Linear secrets.

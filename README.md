@@ -14,8 +14,8 @@ the upstream Symphony SPEC core and includes the optional HTTP status surface, `
 client-side tool, and SSH worker pool.
 
 It is not a distributed scheduler or multi-tenant control plane. Run one daemon per Linear
-scope/logs root, keep manual handoff as the default, and keep SSH workers pilot-only until a real
-SSH e2e route is available.
+scope/logs root, keep manual handoff as the default, and validate each new SSH worker pool route
+before using it for unattended work.
 
 See [docs/readiness.md](docs/readiness.md) for the V1 readiness matrix, live-pilot evidence, and
 known limits.
@@ -93,6 +93,30 @@ Scheduler state is stored at `<logs-root>/orchestrator-state.json`; the default 
 `./log`, and it can be changed with `--logs-root`. On restart, Symphony restores completed issue
 IDs and retry state, then reconciles interrupted running workers against the tracker before
 dispatching again.
+
+### macOS LaunchAgent
+
+For an always-on per-user daemon on macOS, install the LaunchAgent after installing the local
+binary:
+
+```bash
+make install-local
+symphony service install
+symphony service start
+symphony service status
+```
+
+Defaults:
+
+- Plist: `~/Library/LaunchAgents/com.jialuohu.symphony.plist`
+- Env file sourced at runtime: `~/.config/symphony/env`
+- Binary: `~/.local/bin/symphony`
+- Workflow: `$HOME/codes/symphony-go/WORKFLOW.md`
+- Logs root: `~/.local/state/symphony`
+- Port: `4000`
+
+The plist references the env file path and does not embed secrets. Use `symphony service stop` to
+stop the daemon and `symphony service uninstall` to remove the LaunchAgent.
 
 ## Safety Posture
 
@@ -182,11 +206,13 @@ Exposed tools:
 - `symphony_state` reads the loopback daemon state API or one issue row.
 - `symphony_refresh` triggers one daemon refresh tick.
 - `symphony_handoff_summary` summarizes selected workspace changes before manual handoff.
+- `symphony_add_linear_comment` adds a Linear evidence comment after review.
+- `symphony_move_linear_issue` moves a Linear issue to a named state after review.
 
-Issue creation tools default to `dry_run: true`. Live Linear mutation requires both
+Issue creation and closeout tools default to `dry_run: true`. Live Linear mutation requires both
 `dry_run: false` and `confirm: true`, so the normal flow remains review the payload first, then
-explicitly create. Workers should not use the MCP adapter to create more Linear issues from inside
-their workspaces.
+explicitly create or close out. Workers should not use the MCP adapter to create more Linear issues
+or mutate Linear state from inside their workspaces.
 
 A local Codex MCP entry can wrap the installed binary and secret file:
 
@@ -282,6 +308,18 @@ worker:
 
 When SSH workers are configured, `workspace.root` is interpreted on the remote host. If all SSH
 hosts are saturated, dispatch waits; Symphony Go does not silently fall back to local execution.
+
+The live SSH e2e test uses real `ssh -T ... bash -lc ...` transport against a disposable localhost
+`sshd`, with temporary host/client keys, temporary SSH config, and temporary `known_hosts` file so
+it does not modify `~/.ssh`:
+
+```bash
+GOCACHE=/private/tmp/symphony-go-build-cache \
+  go test -tags live -run TestLiveSSHWorkerLocalhost ./internal/live
+```
+
+Use the same pattern for remote worker pool validation before adding real remote hosts to a
+production workflow.
 
 ## Secrets
 

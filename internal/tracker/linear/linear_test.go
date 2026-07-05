@@ -187,6 +187,44 @@ func TestMoveIssueToStateResolvesTeamStateAndUpdatesIssue(t *testing.T) {
 	}
 }
 
+func TestResolveIssueAcceptsIdentifierOrUUID(t *testing.T) {
+	var calls int
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		var body map[string]any
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			t.Fatal(err)
+		}
+		query := body["query"].(string)
+		vars := body["variables"].(map[string]any)
+		if !strings.Contains(query, "issue(id:") || vars["id"] != "ABC-27" {
+			t.Fatalf("bad issue resolve query=%s variables=%#v", query, vars)
+		}
+		writeGraphQL(w, map[string]any{"issue": map[string]any{
+			"id":               "issue-27",
+			"identifier":       "ABC-27",
+			"title":            "Closeout candidate",
+			"description":      "Ready for closeout",
+			"state":            map[string]any{"name": "In Review"},
+			"labels":           map[string]any{"nodes": []any{map[string]any{"name": "symphony"}}},
+			"inverseRelations": map[string]any{"nodes": []any{}},
+		}})
+	}))
+	defer server.Close()
+	client := New(config.TrackerConfig{Endpoint: server.URL, APIKey: "lin_test"})
+
+	issue, err := client.ResolveIssue(context.Background(), "ABC-27")
+	if err != nil {
+		t.Fatalf("ResolveIssue returned error: %v", err)
+	}
+	if issue.ID != "issue-27" || issue.Identifier != "ABC-27" || issue.State != "In Review" {
+		t.Fatalf("bad resolved issue: %#v", issue)
+	}
+	if calls != 1 {
+		t.Fatalf("expected 1 call, got %d", calls)
+	}
+}
+
 func TestCreateIssueResolvesProjectTeamStateLabelsAndCreatesIssue(t *testing.T) {
 	var calls int
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

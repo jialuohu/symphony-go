@@ -181,6 +181,9 @@ func RunMain(args []string) int {
 	if len(args) > 0 && args[0] == "mcp" {
 		return runMCP(args[1:])
 	}
+	if len(args) > 0 && args[0] == "service" {
+		return runService(args[1:])
+	}
 	opts, err := ParseArgs(args)
 	if err != nil {
 		if errors.Is(err, flag.ErrHelp) {

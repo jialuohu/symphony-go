@@ -103,6 +103,30 @@ func newMCPServer() *mcpserver.Server {
 			}, []string{"workspace"}),
 			Handler: mcpHandoffSummary,
 		},
+		{
+			Name:        "symphony_add_linear_comment",
+			Description: "Add or dry-run a Linear comment for a Symphony issue. Defaults to dry_run=true; live mutation requires dry_run=false and confirm=true.",
+			InputSchema: objectSchema(map[string]any{
+				"workflow": stringSchema("Workflow file path. Defaults to WORKFLOW.md."),
+				"issue":    stringSchema("Linear issue UUID or key such as ABC-27."),
+				"body":     stringSchema("Comment body to add to Linear."),
+				"dry_run":  boolSchema("Print payload without mutating Linear. Defaults to true."),
+				"confirm":  boolSchema("Required with dry_run=false for live mutation."),
+			}, []string{"issue", "body"}),
+			Handler: mcpAddLinearComment,
+		},
+		{
+			Name:        "symphony_move_linear_issue",
+			Description: "Move or dry-run a Linear issue state transition for a Symphony issue. Defaults to dry_run=true; live mutation requires dry_run=false and confirm=true.",
+			InputSchema: objectSchema(map[string]any{
+				"workflow": stringSchema("Workflow file path. Defaults to WORKFLOW.md."),
+				"issue":    stringSchema("Linear issue UUID or key such as ABC-27."),
+				"state":    stringSchema("Target Linear state name, for example Done."),
+				"dry_run":  boolSchema("Print payload without mutating Linear. Defaults to true."),
+				"confirm":  boolSchema("Required with dry_run=false for live mutation."),
+			}, []string{"issue", "state"}),
+			Handler: mcpMoveLinearIssue,
+		},
 	})
 }
 
@@ -251,6 +275,85 @@ func mcpHandoffSummary(args map[string]any) (any, error) {
 		result["patch"] = plan.Patch()
 	}
 	return result, nil
+}
+
+func mcpAddLinearComment(args map[string]any) (any, error) {
+	issueRef := strings.TrimSpace(stringArg(args, "issue", ""))
+	body := strings.TrimSpace(stringArg(args, "body", ""))
+	if issueRef == "" {
+		return nil, fmt.Errorf("missing issue")
+	}
+	if body == "" {
+		return nil, fmt.Errorf("missing body")
+	}
+	dryRun := boolArg(args, "dry_run", true)
+	if dryRun {
+		return map[string]any{"dry_run": true, "issue": issueRef, "body": body}, nil
+	}
+	if !boolArg(args, "confirm", false) {
+		return map[string]any{"dry_run": false, "error": "confirm_required", "issue": issueRef, "body": body}, nil
+	}
+	resolver, writer, err := linearCloseoutClients(stringArg(args, "workflow", "WORKFLOW.md"))
+	if err != nil {
+		return nil, err
+	}
+	issue, err := resolver.ResolveIssue(context.Background(), issueRef)
+	if err != nil {
+		return nil, err
+	}
+	if err := writer.AddComment(context.Background(), issue.ID, body); err != nil {
+		return nil, err
+	}
+	return map[string]any{"dry_run": false, "commented": true, "issue": issue}, nil
+}
+
+func mcpMoveLinearIssue(args map[string]any) (any, error) {
+	issueRef := strings.TrimSpace(stringArg(args, "issue", ""))
+	state := strings.TrimSpace(stringArg(args, "state", ""))
+	if issueRef == "" {
+		return nil, fmt.Errorf("missing issue")
+	}
+	if state == "" {
+		return nil, fmt.Errorf("missing state")
+	}
+	dryRun := boolArg(args, "dry_run", true)
+	if dryRun {
+		return map[string]any{"dry_run": true, "issue": issueRef, "state": state}, nil
+	}
+	if !boolArg(args, "confirm", false) {
+		return map[string]any{"dry_run": false, "error": "confirm_required", "issue": issueRef, "state": state}, nil
+	}
+	resolver, writer, err := linearCloseoutClients(stringArg(args, "workflow", "WORKFLOW.md"))
+	if err != nil {
+		return nil, err
+	}
+	issue, err := resolver.ResolveIssue(context.Background(), issueRef)
+	if err != nil {
+		return nil, err
+	}
+	if err := writer.MoveIssueToState(context.Background(), issue.ID, state); err != nil {
+		return nil, err
+	}
+	return map[string]any{"dry_run": false, "moved": true, "issue": issue, "state": state}, nil
+}
+
+func linearCloseoutClients(workflowPath string) (tracker.IssueResolver, tracker.Writer, error) {
+	cfg, err := loadConfig(workflowPath)
+	if err != nil {
+		return nil, nil, err
+	}
+	trackerClient, _, writer, err := buildTracker(cfg)
+	if err != nil {
+		return nil, nil, err
+	}
+	resolver, ok := trackerClient.(tracker.IssueResolver)
+	if !ok {
+		return nil, nil, fmt.Errorf("tracker_does_not_support_issue_resolve: %s", cfg.Tracker.Kind)
+	}
+	if writer == nil {
+		return nil, nil, fmt.Errorf("tracker_does_not_support_linear_closeout: %s", cfg.Tracker.Kind)
+	}
+	return resolver, writer, nil
 }
 
 func symphonyBaseURL(args map[string]any) string {

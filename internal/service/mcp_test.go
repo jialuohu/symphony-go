@@ -116,6 +116,150 @@ func TestMCPHandoffSummaryReportsSelectedChanges(t *testing.T) {
 	}
 }
 
+func TestMCPLinearCommentDefaultsToDryRun(t *testing.T) {
+	var calls int
+	linearServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		t.Fatalf("dry-run should not call Linear")
+	}))
+	defer linearServer.Close()
+	workflowPath := writeMCPWorkflow(t, linearServer.URL)
+
+	result := callServiceMCPTool(t, "symphony_add_linear_comment", map[string]any{
+		"workflow": workflowPath,
+		"issue":    "ABC-27",
+		"body":     "Evidence: dry-run only",
+	})
+
+	if calls != 0 {
+		t.Fatalf("Linear was called %d time(s)", calls)
+	}
+	if result["dry_run"] != true || result["issue"] != "ABC-27" || result["body"] != "Evidence: dry-run only" {
+		t.Fatalf("bad dry-run result: %#v", result)
+	}
+}
+
+func TestMCPLinearCommentRequiresConfirmForLiveMutation(t *testing.T) {
+	workflowPath := writeMCPWorkflow(t, "http://127.0.0.1:1/graphql")
+
+	result := callServiceMCPTool(t, "symphony_add_linear_comment", map[string]any{
+		"workflow": workflowPath,
+		"issue":    "ABC-27",
+		"body":     "Evidence",
+		"dry_run":  false,
+	})
+
+	if result["error"] != "confirm_required" {
+		t.Fatalf("expected confirm_required error, got %#v", result)
+	}
+}
+
+func TestMCPLinearCommentResolvesIssueAndWritesComment(t *testing.T) {
+	workflowPath, calls := writeMCPLinearCloseoutWorkflow(t, func(call int, query string, vars map[string]any, w http.ResponseWriter) {
+		switch call {
+		case 1:
+			if !strings.Contains(query, "issue(id:") || vars["id"] != "ABC-27" {
+				t.Fatalf("bad resolve request query=%s vars=%#v", query, vars)
+			}
+			writeServiceGraphQL(w, map[string]any{"issue": mcpResolvedIssue("issue-27", "ABC-27", "In Review")})
+		case 2:
+			if !strings.Contains(query, "commentCreate") || vars["issueId"] != "issue-27" || vars["body"] != "Evidence: tests passed" {
+				t.Fatalf("bad comment request query=%s vars=%#v", query, vars)
+			}
+			writeServiceGraphQL(w, map[string]any{"commentCreate": map[string]any{"success": true}})
+		default:
+			t.Fatalf("unexpected Linear call %d", call)
+		}
+	})
+
+	result := callServiceMCPTool(t, "symphony_add_linear_comment", map[string]any{
+		"workflow": workflowPath,
+		"issue":    "ABC-27",
+		"body":     "Evidence: tests passed",
+		"dry_run":  false,
+		"confirm":  true,
+	})
+
+	if result["commented"] != true || result["dry_run"] != false {
+		t.Fatalf("bad live result: %#v", result)
+	}
+	issue := result["issue"].(map[string]any)
+	if issue["identifier"] != "ABC-27" || issue["id"] != "issue-27" {
+		t.Fatalf("bad resolved issue result: %#v", issue)
+	}
+	if *calls != 2 {
+		t.Fatalf("expected 2 calls, got %d", *calls)
+	}
+}
+
+func TestMCPMoveLinearIssueResolvesIssueAndMovesState(t *testing.T) {
+	workflowPath, calls := writeMCPLinearCloseoutWorkflow(t, func(call int, query string, vars map[string]any, w http.ResponseWriter) {
+		switch call {
+		case 1:
+			if !strings.Contains(query, "issue(id:") || vars["id"] != "ABC-27" {
+				t.Fatalf("bad resolve request query=%s vars=%#v", query, vars)
+			}
+			writeServiceGraphQL(w, map[string]any{"issue": mcpResolvedIssue("issue-27", "ABC-27", "In Review")})
+		case 2:
+			if !strings.Contains(query, "states") || vars["issueId"] != "issue-27" || vars["stateName"] != "Done" {
+				t.Fatalf("bad state lookup query=%s vars=%#v", query, vars)
+			}
+			writeServiceGraphQL(w, map[string]any{"issue": map[string]any{"team": map[string]any{"states": servicePage([]any{
+				map[string]any{"id": "state-done", "name": "Done"},
+			}, false, "")}}})
+		case 3:
+			if !strings.Contains(query, "issueUpdate") || vars["issueId"] != "issue-27" || vars["stateId"] != "state-done" {
+				t.Fatalf("bad issue update query=%s vars=%#v", query, vars)
+			}
+			writeServiceGraphQL(w, map[string]any{"issueUpdate": map[string]any{"success": true}})
+		default:
+			t.Fatalf("unexpected Linear call %d", call)
+		}
+	})
+
+	result := callServiceMCPTool(t, "symphony_move_linear_issue", map[string]any{
+		"workflow": workflowPath,
+		"issue":    "ABC-27",
+		"state":    "Done",
+		"dry_run":  false,
+		"confirm":  true,
+	})
+
+	if result["moved"] != true || result["state"] != "Done" {
+		t.Fatalf("bad live result: %#v", result)
+	}
+	if *calls != 3 {
+		t.Fatalf("expected 3 calls, got %d", *calls)
+	}
+}
+
+func writeMCPLinearCloseoutWorkflow(t *testing.T, handler func(int, string, map[string]any, http.ResponseWriter)) (string, *int) {
+	t.Helper()
+	calls := 0
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		var body map[string]any
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			t.Fatal(err)
+		}
+		handler(calls, body["query"].(string), body["variables"].(map[string]any), w)
+	}))
+	t.Cleanup(server.Close)
+	return writeMCPWorkflow(t, server.URL), &calls
+}
+
+func mcpResolvedIssue(id, identifier, state string) map[string]any {
+	return map[string]any{
+		"id":               id,
+		"identifier":       identifier,
+		"title":            "Closeout issue",
+		"description":      "Ready for closeout",
+		"state":            map[string]any{"name": state},
+		"labels":           map[string]any{"nodes": []any{map[string]any{"name": "symphony"}}},
+		"inverseRelations": map[string]any{"nodes": []any{}},
+	}
+}
+
 func writeMCPWorkflow(t *testing.T, endpoint string) string {
 	t.Helper()
 	dir := t.TempDir()

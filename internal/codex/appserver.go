@@ -58,9 +58,9 @@ func NewClient(cfg Config) *Client {
 }
 
 func (c *Client) Run(ctx context.Context, req RunRequest) (RunResult, error) {
-	command := c.cfg.Command
+	command := req.Codex.Command
 	if command == "" {
-		command = req.Codex.Command
+		command = c.cfg.Command
 	}
 	if command == "" {
 		command = "codex app-server"

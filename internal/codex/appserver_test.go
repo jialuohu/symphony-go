@@ -42,6 +42,38 @@ for line in sys.stdin:
 	}
 }
 
+func TestRunUsesRequestCommandOverride(t *testing.T) {
+	fake := writeFakeAppServer(t, `
+import json, sys
+for line in sys.stdin:
+    msg = json.loads(line)
+    method = msg.get("method")
+    if method == "initialize":
+        print(json.dumps({"id": msg["id"], "result": {}}), flush=True)
+    elif method == "initialized":
+        pass
+    elif method == "thread/start":
+        print(json.dumps({"id": msg["id"], "result": {"thread": {"id": "thr_override"}, "cwd": ".", "sandbox": {}}}), flush=True)
+    elif method == "turn/start":
+        print(json.dumps({"id": msg["id"], "result": {"turn": {"id": "turn_override"}}}), flush=True)
+        print(json.dumps({"method": "turn/completed", "params": {"turn": {"id": "turn_override"}, "status": "completed"}}), flush=True)
+`)
+	cfg := defaultCodexConfig()
+	cfg.Command = fake
+	client := NewClient(Config{Command: "exit 44", ReadTimeout: 5 * time.Second, TurnTimeout: 5 * time.Second})
+	result, err := client.Run(context.Background(), RunRequest{
+		Workspace: t.TempDir(),
+		Prompt:    "do work",
+		Codex:     cfg,
+	})
+	if err != nil {
+		t.Fatalf("Run returned error: %v", err)
+	}
+	if result.ThreadID != "thr_override" || result.TurnID != "turn_override" {
+		t.Fatalf("request command override was not used: %#v", result)
+	}
+}
+
 func TestRunNormalizesWorkspaceSandboxPolicy(t *testing.T) {
 	fake := writeFakeAppServer(t, `
 import json, sys
