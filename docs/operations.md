@@ -2,9 +2,10 @@
 
 ## Pilot run
 
-Use the first local run for exactly one low-risk Linear issue before widening the scope.
+Use low-risk Linear issues for local pilot runs before widening the scope.
 
-1. Choose one issue with clear acceptance criteria and a verification command.
+1. Choose one or two issues with clear acceptance criteria, non-overlapping file scope, and a
+   verification command.
 2. Add only the labels and active state configured in `WORKFLOW.md`, such as `codex-ready`,
    `symphony`, and `Todo`.
 3. Confirm `agent.max_concurrent_agents` is `2`, `agent.max_concurrent_agents_by_state.Todo`
