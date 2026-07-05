@@ -175,6 +175,9 @@ func RunMain(args []string) int {
 	if len(args) > 0 && args[0] == "handoff" {
 		return runHandoff(args[1:])
 	}
+	if len(args) > 0 && args[0] == "issue" {
+		return runIssue(args[1:])
+	}
 	opts, err := ParseArgs(args)
 	if err != nil {
 		if errors.Is(err, flag.ErrHelp) {
@@ -193,6 +196,198 @@ func RunMain(args []string) int {
 		return 1
 	}
 	return 0
+}
+
+func runIssue(args []string) int {
+	if len(args) == 0 {
+		fmt.Fprintln(os.Stderr, "expected issue subcommand: create")
+		return 2
+	}
+	switch args[0] {
+	case "create":
+		return runIssueCreate(args[1:])
+	default:
+		fmt.Fprintf(os.Stderr, "unknown issue subcommand: %s\n", args[0])
+		return 2
+	}
+}
+
+func runIssueCreate(args []string) int {
+	fs := flag.NewFlagSet("symphony issue create", flag.ContinueOnError)
+	fs.SetOutput(os.Stderr)
+	var labels repeatedString
+	var acceptance repeatedString
+	var workflowPath string
+	var title string
+	var description string
+	var descriptionFile string
+	var verify string
+	var state string
+	var teamKey string
+	var dryRun bool
+	fs.StringVar(&workflowPath, "workflow", "WORKFLOW.md", "workflow file with Linear tracker defaults")
+	fs.StringVar(&title, "title", "", "Linear issue title")
+	fs.StringVar(&description, "description", "", "Linear issue description")
+	fs.StringVar(&descriptionFile, "description-file", "", "file containing the Linear issue description")
+	fs.Var(&acceptance, "acceptance", "acceptance criterion; repeatable")
+	fs.StringVar(&verify, "verify", "", "verification command for the issue")
+	fs.StringVar(&state, "state", "", "initial Linear state; defaults to first tracker active state")
+	fs.Var(&labels, "label", "extra Linear label; repeatable")
+	fs.StringVar(&teamKey, "team-key", "", "Linear team key override")
+	fs.BoolVar(&dryRun, "dry-run", false, "print the issue payload without creating it")
+	if err := fs.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return 0
+		}
+		return 2
+	}
+	cfg, err := loadConfig(workflowPath)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return 1
+	}
+	input, err := buildIssueCreateInput(cfg, issueCreateFlags{
+		Title:           title,
+		Description:     description,
+		DescriptionFile: descriptionFile,
+		Acceptance:      acceptance,
+		Verify:          verify,
+		State:           state,
+		Labels:          labels,
+		TeamKey:         teamKey,
+	})
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return 2
+	}
+	if dryRun {
+		payload := map[string]any{
+			"title":        input.Title,
+			"description":  input.Description,
+			"state":        input.State,
+			"labels":       input.Labels,
+			"team_key":     input.TeamKey,
+			"project_slug": cfg.Tracker.ProjectSlug,
+		}
+		_ = json.NewEncoder(os.Stdout).Encode(payload)
+		return 0
+	}
+	trackerClient, _, _, err := buildTracker(cfg)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return 1
+	}
+	creator, ok := trackerClient.(tracker.IssueCreator)
+	if !ok {
+		fmt.Fprintf(os.Stderr, "tracker_does_not_support_issue_create: %s\n", cfg.Tracker.Kind)
+		return 1
+	}
+	issue, err := creator.CreateIssue(context.Background(), input)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return 1
+	}
+	_ = json.NewEncoder(os.Stdout).Encode(issue)
+	return 0
+}
+
+type issueCreateFlags struct {
+	Title           string
+	Description     string
+	DescriptionFile string
+	Acceptance      []string
+	Verify          string
+	State           string
+	Labels          []string
+	TeamKey         string
+}
+
+func loadConfig(workflowPath string) (config.ServiceConfig, error) {
+	def, err := workflow.Load(workflowPath)
+	if err != nil {
+		return config.ServiceConfig{}, err
+	}
+	return config.Resolve(def.Config, workflowPath)
+}
+
+func buildIssueCreateInput(cfg config.ServiceConfig, flags issueCreateFlags) (tracker.IssueCreateInput, error) {
+	title := strings.TrimSpace(flags.Title)
+	if title == "" {
+		return tracker.IssueCreateInput{}, fmt.Errorf("missing --title")
+	}
+	description, err := issueDescription(flags)
+	if err != nil {
+		return tracker.IssueCreateInput{}, err
+	}
+	if strings.TrimSpace(description) == "" {
+		return tracker.IssueCreateInput{}, fmt.Errorf("missing issue description: pass --description, --description-file, --acceptance, or --verify")
+	}
+	state := strings.TrimSpace(flags.State)
+	if state == "" && len(cfg.Tracker.ActiveStates) > 0 {
+		state = cfg.Tracker.ActiveStates[0]
+	}
+	if state == "" {
+		state = "Todo"
+	}
+	return tracker.IssueCreateInput{
+		Title:       title,
+		Description: description,
+		State:       state,
+		Labels:      issueCreateLabels(cfg.Tracker.RequiredLabels, flags.Labels),
+		TeamKey:     firstNonEmptyString(flags.TeamKey, cfg.Tracker.TeamKey),
+	}, nil
+}
+
+func issueDescription(flags issueCreateFlags) (string, error) {
+	parts := []string{}
+	if strings.TrimSpace(flags.DescriptionFile) != "" {
+		body, err := os.ReadFile(flags.DescriptionFile)
+		if err != nil {
+			return "", fmt.Errorf("read_description_file: %w", err)
+		}
+		parts = append(parts, strings.TrimSpace(string(body)))
+	} else if strings.TrimSpace(flags.Description) != "" {
+		parts = append(parts, strings.TrimSpace(flags.Description))
+	}
+	if len(flags.Acceptance) > 0 {
+		lines := []string{"Acceptance criteria:"}
+		for _, item := range flags.Acceptance {
+			if trimmed := strings.TrimSpace(item); trimmed != "" {
+				lines = append(lines, "- "+trimmed)
+			}
+		}
+		if len(lines) > 1 {
+			parts = append(parts, strings.Join(lines, "\n"))
+		}
+	}
+	if strings.TrimSpace(flags.Verify) != "" {
+		parts = append(parts, "Verification:\n- "+strings.TrimSpace(flags.Verify))
+	}
+	return strings.Join(parts, "\n\n"), nil
+}
+
+func issueCreateLabels(required, extra []string) []string {
+	out := []string{}
+	seen := map[string]bool{}
+	for _, label := range append(required, extra...) {
+		trimmed := strings.TrimSpace(label)
+		key := strings.ToLower(trimmed)
+		if key == "" || seen[key] {
+			continue
+		}
+		seen[key] = true
+		out = append(out, trimmed)
+	}
+	return out
+}
+
+func firstNonEmptyString(values ...string) string {
+	for _, value := range values {
+		if trimmed := strings.TrimSpace(value); trimmed != "" {
+			return trimmed
+		}
+	}
+	return ""
 }
 
 func runHandoff(args []string) int {

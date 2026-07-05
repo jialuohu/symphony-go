@@ -2,8 +2,11 @@ package service
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -52,6 +55,12 @@ func TestRunMainHelpExitsZero(t *testing.T) {
 func TestRunMainHandoffHelpExitsZero(t *testing.T) {
 	if code := RunMain([]string{"handoff", "--help"}); code != 0 {
 		t.Fatalf("RunMain handoff --help returned %d", code)
+	}
+}
+
+func TestRunMainIssueCreateHelpExitsZero(t *testing.T) {
+	if code := RunMain([]string{"issue", "create", "--help"}); code != 0 {
+		t.Fatalf("RunMain issue create --help returned %d", code)
 	}
 }
 
@@ -177,6 +186,99 @@ func TestRunMainHandoffPRCreatesReviewPR(t *testing.T) {
 	log := readServiceFile(t, filepath.Dir(logPath), filepath.Base(logPath))
 	if !strings.Contains(log, "gh pr create") || !strings.Contains(log, "--draft") || !strings.Contains(log, "symphony/abc-23-document-cli-pr-handoff") {
 		t.Fatalf("fake gh/git log missing PR creation evidence:\n%s", log)
+	}
+}
+
+func TestRunMainIssueCreateUsesWorkflowLinearDefaults(t *testing.T) {
+	var calls int
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		var body map[string]any
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			t.Fatal(err)
+		}
+		query := body["query"].(string)
+		vars := body["variables"].(map[string]any)
+		switch calls {
+		case 1:
+			if !strings.Contains(query, "projects") || vars["projectSlug"] != "pilot-slug" {
+				t.Fatalf("bad defaults request query=%s vars=%#v", query, vars)
+			}
+			writeServiceGraphQL(w, map[string]any{"projects": servicePage([]any{
+				map[string]any{
+					"id":     "project-1",
+					"slugId": "pilot-slug",
+					"teams": servicePage([]any{
+						map[string]any{
+							"id":     "team-1",
+							"key":    "JH",
+							"states": servicePage([]any{map[string]any{"id": "state-todo", "name": "Todo"}}, false, ""),
+							"labels": servicePage([]any{
+								map[string]any{"id": "label-ready", "name": "codex-ready"},
+								map[string]any{"id": "label-symphony", "name": "symphony"},
+							}, false, ""),
+						},
+					}, false, ""),
+				},
+			}, false, "")})
+		case 2:
+			if !strings.Contains(query, "issueCreate") {
+				t.Fatalf("query missing issueCreate mutation: %s", query)
+			}
+			input := vars["input"].(map[string]any)
+			if input["teamId"] != "team-1" || input["projectId"] != "project-1" || input["stateId"] != "state-todo" {
+				t.Fatalf("bad create input ids: %#v", input)
+			}
+			if input["title"] != "Pilot: create via CLI" || !strings.Contains(input["description"].(string), "- go test ./...") {
+				t.Fatalf("bad create input text: %#v", input)
+			}
+			writeServiceGraphQL(w, map[string]any{"issueCreate": map[string]any{
+				"success": true,
+				"issue": map[string]any{
+					"id":               "issue-25",
+					"identifier":       "ABC-25",
+					"title":            "Pilot: create via CLI",
+					"description":      input["description"],
+					"state":            map[string]any{"name": "Todo"},
+					"labels":           map[string]any{"nodes": []any{map[string]any{"name": "codex-ready"}, map[string]any{"name": "symphony"}}},
+					"inverseRelations": map[string]any{"nodes": []any{}},
+				},
+			}})
+		default:
+			t.Fatalf("unexpected call %d", calls)
+		}
+	}))
+	defer server.Close()
+	t.Setenv("LINEAR_API_KEY", "lin_test")
+	dir := t.TempDir()
+	workflowPath := filepath.Join(dir, "WORKFLOW.md")
+	body := fmt.Sprintf(`---
+tracker:
+  kind: linear
+  endpoint: %q
+  project_slug: pilot-slug
+  team_key: ABC
+  required_labels: [codex-ready, symphony]
+  active_states: [Todo, In Progress]
+---
+Prompt.
+`, server.URL)
+	if err := os.WriteFile(workflowPath, []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	code := RunMain([]string{
+		"issue", "create",
+		"--workflow", workflowPath,
+		"--title", "Pilot: create via CLI",
+		"--acceptance", "Update docs/operations.md",
+		"--verify", "go test ./...",
+	})
+	if code != 0 {
+		t.Fatalf("RunMain returned %d", code)
+	}
+	if calls != 2 {
+		t.Fatalf("expected 2 Linear calls, got %d", calls)
 	}
 }
 
@@ -434,6 +536,26 @@ func readServiceFile(t *testing.T, root, rel string) string {
 		t.Fatal(err)
 	}
 	return string(body)
+}
+
+func servicePage(nodes []any, hasNext bool, cursor string) map[string]any {
+	return map[string]any{
+		"nodes":    nodes,
+		"pageInfo": map[string]any{"hasNextPage": hasNext, "endCursor": cursor},
+	}
+}
+
+func writeServiceGraphQL(w http.ResponseWriter, data map[string]any, errors ...map[string]any) {
+	w.Header().Set("Content-Type", "application/json")
+	resp := map[string]any{"data": data}
+	if len(errors) > 0 {
+		errs := make([]any, len(errors))
+		for i, e := range errors {
+			errs[i] = e
+		}
+		resp["errors"] = errs
+	}
+	_ = json.NewEncoder(w).Encode(resp)
 }
 
 type fakeTrackerWriter struct {

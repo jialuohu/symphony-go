@@ -3,6 +3,8 @@ tracker:
   kind: linear
   api_key: $LINEAR_API_KEY
   project_slug: "replace-with-linear-project-slug"
+  # Used by planner-side issue creation commands. Dispatch can still read existing issues without it.
+  team_key: "ABC"
   # Safety: Symphony should only pick up explicitly labeled ready issues.
   # Keep these labels narrow and apply them intentionally.
   required_labels:

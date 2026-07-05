@@ -1,5 +1,30 @@
 # Operations
 
+## Planner-Side Linear Issue Creation
+
+Use `symphony issue create` when Codex intentionally routes a decomposed task batch to
+Symphony. Do not ask workers to create additional Linear issues from inside an issue workspace.
+
+1. Confirm the work belongs on the Symphony lane: at least three independent, testable tasks or a
+   durable unattended batch.
+2. Confirm `WORKFLOW.md` has the intended `tracker.project_slug`, `tracker.team_key`,
+   `tracker.required_labels`, and first runnable `tracker.active_states` value.
+3. Dry-run the issue payload:
+
+   ```bash
+   source $HOME/.config/symphony/env
+   symphony issue create \
+     --workflow $HOME/codes/symphony-go/WORKFLOW.md \
+     --title "Pilot: document focused orchestration task" \
+     --acceptance "Update only docs/operations.md with the requested checklist" \
+     --verify "go test ./..." \
+     --dry-run
+   ```
+
+4. If the payload has clear acceptance criteria and the right labels/state, rerun without
+   `--dry-run` to create the Linear issue.
+5. Start the Symphony daemon only after all intended issues are created and reviewed for scope.
+
 ## Pilot run
 
 Use low-risk Linear issues for local pilot runs before widening the scope.
@@ -237,7 +262,8 @@ either regenerate fixtures intentionally or update `internal/codex` for protocol
   the same Linear scope as if this were distributed locking.
 - Restart recovery does not resume an in-flight Codex process; interrupted active workers become
   retry candidates after tracker reconciliation.
-- Tracker writes are typed only for PR handoff comments and review-state transitions; other writes
-  are still left to Codex through `linear_graphql` and workflow prompts.
+- Tracker writes cover planner-side issue creation plus PR handoff comments and review-state
+  transitions; broader Linear mutations are still left to explicit operator action or
+  `linear_graphql`.
 - The dashboard is intentionally minimal and observability-only.
 - PR handoff is opt-in, draft-only, and intentionally does not auto-merge or auto-close issues.

@@ -114,6 +114,10 @@ criteria are tested on one low-risk issue.
 - Linear issue = one executable Symphony worker task.
 - Required labels such as `codex-ready` and `symphony` determine what the daemon may run.
 
+For planner-side issue creation, set `tracker.team_key` alongside `tracker.project_slug` in
+`WORKFLOW.md`. The scheduler still reads existing issues by project, state, and labels; `team_key`
+is used only when Symphony creates a new issue.
+
 ## Concurrency
 
 `agent.max_concurrent_agents` sets the global worker cap. `agent.max_concurrent_agents_by_state`
@@ -129,6 +133,37 @@ agent:
 
 State keys are matched case-insensitively after trimming whitespace. States without an explicit cap
 use only the global cap.
+
+## Linear Issue Creation
+
+Codex should create Symphony-ready Linear issues through the controlled CLI instead of hand-writing
+Linear GraphQL. The command loads `WORKFLOW.md`, uses `tracker.project_slug`, `tracker.team_key`,
+`tracker.required_labels`, and the first `tracker.active_states` entry, then creates one issue.
+
+Dry-run first:
+
+```bash
+source $HOME/.config/symphony/env
+symphony issue create \
+  --workflow $HOME/codes/symphony-go/WORKFLOW.md \
+  --title "Pilot: document focused orchestration task" \
+  --acceptance "Update only docs/operations.md with the requested checklist" \
+  --verify "go test ./..." \
+  --dry-run
+```
+
+Create the issue after reviewing the payload:
+
+```bash
+symphony issue create \
+  --workflow $HOME/codes/symphony-go/WORKFLOW.md \
+  --title "Pilot: document focused orchestration task" \
+  --acceptance "Update only docs/operations.md with the requested checklist" \
+  --verify "go test ./..."
+```
+
+Workers should not create Linear issues. Codex uses this command while planning a Symphony batch;
+the daemon later picks up only issues that have the configured ready labels and active state.
 
 ## Local Smoke Tracker
 

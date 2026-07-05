@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/jialuohu/symphony-go/internal/config"
+	"github.com/jialuohu/symphony-go/internal/tracker"
 )
 
 func TestFetchCandidateIssuesUsesSlugIDAndPaginates(t *testing.T) {
@@ -114,6 +115,18 @@ func TestExecuteGraphQLPreservesTopLevelErrors(t *testing.T) {
 	}
 }
 
+func TestExecuteGraphQLIncludesNonOKResponseBody(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Error(w, `{"errors":[{"message":"bad field"}]}`, http.StatusBadRequest)
+	}))
+	defer server.Close()
+	client := New(config.TrackerConfig{Endpoint: server.URL, APIKey: "lin_test"})
+	_, err := client.ExecuteGraphQL(context.Background(), "query { bad }", nil)
+	if err == nil || !strings.Contains(err.Error(), "linear_api_status: 400") || !strings.Contains(err.Error(), "bad field") {
+		t.Fatalf("expected status body in error, got %v", err)
+	}
+}
+
 func TestAddCommentUsesCommentCreateMutation(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var body map[string]any
@@ -171,6 +184,129 @@ func TestMoveIssueToStateResolvesTeamStateAndUpdatesIssue(t *testing.T) {
 	}
 	if calls != 2 {
 		t.Fatalf("expected 2 calls, got %d", calls)
+	}
+}
+
+func TestCreateIssueResolvesProjectTeamStateLabelsAndCreatesIssue(t *testing.T) {
+	var calls int
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		var body map[string]any
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			t.Fatal(err)
+		}
+		query := body["query"].(string)
+		vars := body["variables"].(map[string]any)
+		switch calls {
+		case 1:
+			if !strings.Contains(query, "projects") || !strings.Contains(query, "slugId") || vars["projectSlug"] != "pilot-slug" {
+				t.Fatalf("bad defaults query=%s variables=%#v", query, vars)
+			}
+			if vars["stateName"] != "Todo" {
+				t.Fatalf("bad state lookup variable: %#v", vars)
+			}
+			labelVars := vars["labelNames"].([]any)
+			if len(labelVars) != 2 || labelVars[0] != "codex-ready" || labelVars[1] != "symphony" {
+				t.Fatalf("bad label lookup variables: %#v", vars)
+			}
+			writeGraphQL(w, map[string]any{"projects": page([]any{
+				map[string]any{
+					"id":     "project-1",
+					"name":   "Symphony Pilot",
+					"slugId": "pilot-slug",
+					"teams": page([]any{
+						map[string]any{
+							"id":   "team-1",
+							"key":  "JH",
+							"name": "Codex Orchestration",
+							"states": page([]any{
+								map[string]any{"id": "state-todo", "name": "Todo"},
+								map[string]any{"id": "state-review", "name": "In Review"},
+							}, false, ""),
+							"labels": page([]any{
+								map[string]any{"id": "label-ready", "name": "codex-ready"},
+								map[string]any{"id": "label-symphony", "name": "symphony"},
+							}, false, ""),
+						},
+					}, false, ""),
+				},
+			}, false, "")})
+		case 2:
+			if !strings.Contains(query, "issueCreate") {
+				t.Fatalf("query missing issueCreate mutation: %s", query)
+			}
+			input := vars["input"].(map[string]any)
+			if input["teamId"] != "team-1" || input["projectId"] != "project-1" || input["stateId"] != "state-todo" {
+				t.Fatalf("bad create ids: %#v", input)
+			}
+			labels := input["labelIds"].([]any)
+			if len(labels) != 2 || labels[0] != "label-ready" || labels[1] != "label-symphony" {
+				t.Fatalf("bad label ids: %#v", labels)
+			}
+			if input["title"] != "Pilot: create issues safely" || !strings.Contains(input["description"].(string), "Acceptance criteria") {
+				t.Fatalf("bad issue text: %#v", input)
+			}
+			writeGraphQL(w, map[string]any{"issueCreate": map[string]any{
+				"success": true,
+				"issue":   issuePayload("issue-23", "ABC-23", "Todo", []string{"codex-ready", "symphony"}, nil),
+			}})
+		default:
+			t.Fatalf("unexpected call %d", calls)
+		}
+	}))
+	defer server.Close()
+	client := New(config.TrackerConfig{
+		Endpoint:       server.URL,
+		APIKey:         "lin_test",
+		ProjectSlug:    "pilot-slug",
+		TeamKey:        "JH",
+		RequiredLabels: []string{"codex-ready", "symphony"},
+		ActiveStates:   []string{"Todo", "In Progress"},
+	})
+	issue, err := client.CreateIssue(context.Background(), tracker.IssueCreateInput{
+		Title:       "Pilot: create issues safely",
+		Description: "Acceptance criteria:\n- Create one issue\n\nVerification:\n- go test ./...",
+	})
+	if err != nil {
+		t.Fatalf("CreateIssue returned error: %v", err)
+	}
+	if issue.Identifier != "ABC-23" || issue.State != "Todo" {
+		t.Fatalf("bad created issue: %#v", issue)
+	}
+	if calls != 2 {
+		t.Fatalf("expected 2 calls, got %d", calls)
+	}
+}
+
+func TestCreateIssueRequiresKnownLabel(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		writeGraphQL(w, map[string]any{"projects": page([]any{
+			map[string]any{
+				"id":     "project-1",
+				"slugId": "pilot-slug",
+				"teams": page([]any{
+					map[string]any{
+						"id":     "team-1",
+						"key":    "JH",
+						"states": page([]any{map[string]any{"id": "state-todo", "name": "Todo"}}, false, ""),
+						"labels": page([]any{}, false, ""),
+					},
+				}, false, ""),
+			},
+		}, false, "")})
+	}))
+	defer server.Close()
+	client := New(config.TrackerConfig{
+		Endpoint:       server.URL,
+		APIKey:         "lin_test",
+		ProjectSlug:    "pilot-slug",
+		TeamKey:        "JH",
+		RequiredLabels: []string{"codex-ready"},
+		ActiveStates:   []string{"Todo"},
+	})
+	_, err := client.CreateIssue(context.Background(), tracker.IssueCreateInput{Title: "Missing label"})
+	if err == nil || !strings.Contains(err.Error(), "linear_issue_label_not_found: codex-ready") {
+		t.Fatalf("expected missing label error, got %v", err)
 	}
 }
 

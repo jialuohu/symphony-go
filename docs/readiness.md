@@ -24,6 +24,7 @@ e2e validation.
 | Workflow parsing and prompt rendering | Yes | Yes | Yes | `WORKFLOW.md` and examples parse YAML front matter and strict prompt templates. |
 | Linear tracker reads | Yes | Yes | Yes | Candidate fetch, refresh, pagination, labels, blockers, and GraphQL errors are covered. |
 | Linear tracker writes | Partial | Yes | Yes | Typed writes currently cover PR handoff comments and review-state transitions. |
+| Linear issue creation | Yes | Yes | Yes | `symphony issue create` uses workflow project/team/label/state defaults; live-proven by `ABC-23`. |
 | Workspace isolation | Yes | Yes | Yes | Per-issue workspaces, sanitized issue paths, hooks, and cleanup safety are covered. |
 | Codex app-server stdio client | Yes | Yes | Yes | Uses JSONL/JSON-RPC over stdio and blocks unexpected approval/user-input stalls. |
 | `linear_graphql` client-side tool | Yes | Yes | Pilot-proven | Uses configured Linear auth and returns structured failures. |
@@ -50,6 +51,8 @@ Before declaring V1 ready, confirm:
 - Restart recovery has current evidence showing no stale running or retrying workers after recovery.
 - Manual handoff and opt-in draft PR handoff evidence are current; no auto-merge or automatic
   `Done` transition is enabled.
+- Planner-side issue creation has been dry-run or piloted intentionally before it is used for a
+  larger Linear batch.
 - Operational limits are explicit: one daemon per Linear scope/logs root, observability-only
   dashboard, and SSH workers pilot-only until e2e evidence exists.
 
@@ -58,6 +61,7 @@ Before declaring V1 ready, confirm:
 - Scheduler state is local to one logs root and is not distributed locking.
 - Restart recovery retries interrupted active workers; it does not resume old Codex processes.
 - The dashboard is observability-only.
+- Planner-side issue creation is a controlled CLI path, not worker autonomy.
 - PR handoff is draft-only and does not auto-merge or move issues to `Done`.
 - SSH workers remain pilot-only until e2e evidence is recorded here.
 
@@ -98,6 +102,15 @@ Before declaring V1 ready, confirm:
   - Final `/api/v1/state` returned `counts.running == 0` and `counts.retrying == 0`.
   - The final state file recorded all five issue IDs in `completed`.
 - Accepted output commit: `2136dcf docs: record five-issue scale pilot workflow`
+
+### Planner-Side Issue Creation
+
+- Issue: `ABC-23` (`Pilot: verify Symphony issue creation CLI`)
+- Evidence:
+  - `symphony issue create` created the issue through `WORKFLOW.md` defaults for project slug
+    `replace-with-linear-project-slug`, team `ABC`, labels `codex-ready` and `symphony`, and state `In Review`.
+  - The live issue was intentionally created in a non-active state so no worker could pick it up.
+  - A Linear comment recorded the creation evidence, then the issue was moved to `Done`.
 
 ### Local Packaging And Install
 

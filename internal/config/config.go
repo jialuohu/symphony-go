@@ -28,6 +28,7 @@ type TrackerConfig struct {
 	Endpoint       string
 	APIKey         string
 	ProjectSlug    string
+	TeamKey        string
 	RequiredLabels []string
 	ActiveStates   []string
 	TerminalStates []string
@@ -117,6 +118,9 @@ func Resolve(raw map[string]any, workflowPath string) (ServiceConfig, error) {
 	}
 	if v := asString(tracker["project_slug"]); v != "" {
 		cfg.Tracker.ProjectSlug = v
+	}
+	if v := asString(tracker["team_key"]); v != "" {
+		cfg.Tracker.TeamKey = strings.TrimSpace(v)
 	}
 	if labels := asStringSlice(tracker["required_labels"]); labels != nil {
 		cfg.Tracker.RequiredLabels = normalizeStrings(labels)

@@ -3,6 +3,7 @@ tracker:
   kind: linear
   api_key: $LINEAR_API_KEY
   project_slug: "replace-with-linear-project-slug"
+  team_key: ABC
   required_labels:
     - codex-ready
     - symphony

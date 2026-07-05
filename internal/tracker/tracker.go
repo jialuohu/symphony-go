@@ -16,3 +16,15 @@ type Writer interface {
 	AddComment(context.Context, string, string) error
 	MoveIssueToState(context.Context, string, string) error
 }
+
+type IssueCreateInput struct {
+	Title       string
+	Description string
+	State       string
+	Labels      []string
+	TeamKey     string
+}
+
+type IssueCreator interface {
+	CreateIssue(context.Context, IssueCreateInput) (domain.Issue, error)
+}
