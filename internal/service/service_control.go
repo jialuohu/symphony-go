@@ -100,15 +100,19 @@ func parseServiceOptions(command string, args []string) (launchAgentOptions, err
 func defaultLaunchAgentOptions() launchAgentOptions {
 	home, err := os.UserHomeDir()
 	if err != nil || home == "" {
-		home = "$HOME"
+		home = "~"
+	}
+	workflow := "WORKFLOW.md"
+	if cwd, err := os.Getwd(); err == nil && cwd != "" {
+		workflow = filepath.Join(cwd, "WORKFLOW.md")
 	}
 	return launchAgentOptions{
 		Label:     defaultLaunchAgentLabel,
 		PlistPath: filepath.Join(home, "Library", "LaunchAgents", defaultLaunchAgentLabel+".plist"),
-		Workflow:  "$HOME/codes/symphony-go/WORKFLOW.md",
+		Workflow:  workflow,
 		LogsRoot:  filepath.Join(home, ".local", "state", "symphony"),
 		Port:      4000,
-		EnvFile:   filepath.Join(home, ".codex", "secrets", "symphony.env"),
+		EnvFile:   filepath.Join(home, ".config", "symphony", "env"),
 		Binary:    filepath.Join(home, ".local", "bin", "symphony"),
 	}
 }

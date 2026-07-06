@@ -81,7 +81,7 @@ func newMCPServer() *mcpserver.Server {
 				"target_root":  stringSchema("Repository root to copy into worker workspaces."),
 				"output":       stringSchema("Workflow file path to write."),
 				"project_slug": stringSchema("Linear project slug."),
-				"team_key":     stringSchema("Linear team key. Defaults to JH."),
+				"team_key":     stringSchema("Linear team key. Defaults to ABC."),
 				"port":         numberSchema("Loopback HTTP observability port. Defaults to 4000."),
 				"concurrency":  numberSchema("Global and per-active-state worker concurrency. Defaults to 4."),
 				"dry_run":      boolSchema("Render workflow without writing. Defaults to true."),
@@ -216,7 +216,7 @@ func mcpWorkflowInit(args map[string]any) (any, error) {
 		TargetRoot:  stringArg(args, "target_root", ""),
 		Output:      stringArg(args, "output", ""),
 		ProjectSlug: stringArg(args, "project_slug", ""),
-		TeamKey:     stringArg(args, "team_key", "JH"),
+		TeamKey:     stringArg(args, "team_key", "ABC"),
 		Port:        intArg(args, "port", 4000),
 		Concurrency: intArg(args, "concurrency", defaultWorkflowConcurrency),
 	}
@@ -236,7 +236,7 @@ func mcpWorkflowInit(args map[string]any) (any, error) {
 			"output":       normalizedOutput,
 			"workflow":     workflowText,
 			"project_slug": opts.ProjectSlug,
-			"team_key":     firstNonEmptyString(opts.TeamKey, "JH"),
+			"team_key":     firstNonEmptyString(opts.TeamKey, "ABC"),
 			"port":         opts.Port,
 			"concurrency":  opts.Concurrency,
 		}, nil
@@ -253,7 +253,7 @@ func mcpWorkflowInit(args map[string]any) (any, error) {
 		"target_root":  normalizedTargetRoot,
 		"output":       normalizedOutput,
 		"project_slug": opts.ProjectSlug,
-		"team_key":     firstNonEmptyString(opts.TeamKey, "JH"),
+		"team_key":     firstNonEmptyString(opts.TeamKey, "ABC"),
 		"port":         opts.Port,
 		"concurrency":  opts.Concurrency,
 	}, nil

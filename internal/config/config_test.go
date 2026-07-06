@@ -16,7 +16,7 @@ func TestResolveDefaultsAndEnvIndirection(t *testing.T) {
 		"tracker": map[string]any{
 			"kind":         "linear",
 			"project_slug": "project-123",
-			"team_key":     "JH",
+			"team_key":     "ABC",
 			"api_key":      "$LINEAR_API_KEY",
 		},
 		"workspace": map[string]any{"root": "$SYMPHONY_WORKSPACE_ROOT"},
@@ -27,7 +27,7 @@ func TestResolveDefaultsAndEnvIndirection(t *testing.T) {
 	if got.Tracker.APIKey != "lin_test" {
 		t.Fatalf("api key not resolved: %q", got.Tracker.APIKey)
 	}
-	if got.Tracker.TeamKey != "JH" {
+	if got.Tracker.TeamKey != "ABC" {
 		t.Fatalf("team key not parsed: %q", got.Tracker.TeamKey)
 	}
 	if got.Polling.Interval != 30*time.Second {

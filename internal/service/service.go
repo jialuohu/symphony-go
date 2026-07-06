@@ -235,7 +235,7 @@ const defaultWorkflowConcurrency = 4
 func runWorkflowInit(args []string) int {
 	fs := flag.NewFlagSet("symphony workflow init", flag.ContinueOnError)
 	fs.SetOutput(os.Stderr)
-	opts := workflowInitOptions{TeamKey: "JH", Port: 4000, Concurrency: defaultWorkflowConcurrency}
+	opts := workflowInitOptions{TeamKey: "ABC", Port: 4000, Concurrency: defaultWorkflowConcurrency}
 	var dryRun bool
 	fs.StringVar(&opts.TargetRoot, "target-root", "", "repository root copied into worker workspaces")
 	fs.StringVar(&opts.Output, "output", "", "workflow file to write")
@@ -383,7 +383,7 @@ func normalizeWorkflowInitOptions(opts workflowInitOptions) (targetRoot, output,
 		return "", "", "", "", 0, 0, fmt.Errorf("missing --project-slug")
 	}
 	if teamKey == "" {
-		teamKey = "JH"
+		teamKey = "ABC"
 	}
 	if port <= 0 {
 		return "", "", "", "", 0, 0, fmt.Errorf("invalid --port: %d", port)

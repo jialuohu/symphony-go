@@ -14,11 +14,11 @@ func TestLaunchAgentPlistIncludesExpectedCommand(t *testing.T) {
 	opts := launchAgentOptions{
 		Label:     "com.jialuohu.symphony",
 		PlistPath: filepath.Join(dir, "com.jialuohu.symphony.plist"),
-		Workflow:  "$HOME/codes/symphony-go/WORKFLOW.md",
+		Workflow:  filepath.Join(dir, "repo", "WORKFLOW.md"),
 		LogsRoot:  filepath.Join(dir, "state"),
 		Port:      4000,
-		EnvFile:   "$HOME/.config/symphony/env",
-		Binary:    "$HOME/.local/bin/symphony",
+		EnvFile:   filepath.Join(dir, "config", "symphony", "env"),
+		Binary:    filepath.Join(dir, "bin", "symphony"),
 	}
 
 	plist := launchAgentPlist(opts)
@@ -29,13 +29,13 @@ func TestLaunchAgentPlistIncludesExpectedCommand(t *testing.T) {
 		"<key>RunAtLoad</key>",
 		"<true/>",
 		"<key>KeepAlive</key>",
-		"source '$HOME/.config/symphony/env'",
-		"exec '$HOME/.local/bin/symphony' --logs-root",
-		"--port 4000 '$HOME/codes/symphony-go/WORKFLOW.md'",
+		"source '" + filepath.Join(dir, "config", "symphony", "env") + "'",
+		"exec '" + filepath.Join(dir, "bin", "symphony") + "' --logs-root",
+		"--port 4000 '" + filepath.Join(dir, "repo", "WORKFLOW.md") + "'",
 		filepath.Join(dir, "state", "launchd.out.log"),
 		filepath.Join(dir, "state", "launchd.err.log"),
 		"<key>WorkingDirectory</key>",
-		"<string>$HOME/codes/symphony-go</string>",
+		"<string>" + filepath.Join(dir, "repo") + "</string>",
 	} {
 		if !strings.Contains(plist, want) {
 			t.Fatalf("plist missing %q:\n%s", want, plist)

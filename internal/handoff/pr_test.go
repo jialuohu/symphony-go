@@ -264,7 +264,7 @@ func (r *fakeCommandRunner) Run(_ context.Context, dir, name string, args ...str
 }
 
 func TestBranchNameSanitizesIssueAndTitle(t *testing.T) {
-	got := BranchName("Symphony/", domain.Issue{Identifier: "JH 13", Title: "Fix: PR handoff!"})
+	got := BranchName("Symphony/", domain.Issue{Identifier: "ABC 13", Title: "Fix: PR handoff!"})
 	if got != "Symphony/abc-13-fix-pr-handoff" {
 		t.Fatalf("bad branch name: %q", got)
 	}

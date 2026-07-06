@@ -76,7 +76,7 @@ func TestWorkflowInitDryRunRendersProjectWorkflow(t *testing.T) {
 		TargetRoot:  targetRoot,
 		Output:      filepath.Join(t.TempDir(), "WORKFLOW.md"),
 		ProjectSlug: "project-slug",
-		TeamKey:     "JH",
+		TeamKey:     "ABC",
 		Port:        4010,
 		Concurrency: 3,
 	})
@@ -115,7 +115,7 @@ func TestRunMainWorkflowInitWritesOutputFile(t *testing.T) {
 		"--target-root", targetRoot,
 		"--output", output,
 		"--project-slug", "pilot-slug",
-		"--team-key", "JH",
+		"--team-key", "ABC",
 		"--port", "4011",
 		"--concurrency", "2",
 	})
@@ -140,7 +140,7 @@ func TestRunMainWorkflowInitDefaultsToProductionConcurrency(t *testing.T) {
 		"--target-root", targetRoot,
 		"--output", output,
 		"--project-slug", "pilot-slug",
-		"--team-key", "JH",
+		"--team-key", "ABC",
 		"--port", "4014",
 	})
 	if code != 0 {
@@ -324,7 +324,7 @@ func TestRunMainIssueCreateUsesWorkflowLinearDefaults(t *testing.T) {
 					"teams": servicePage([]any{
 						map[string]any{
 							"id":     "team-1",
-							"key":    "JH",
+							"key":    "ABC",
 							"states": servicePage([]any{map[string]any{"id": "state-todo", "name": "Todo"}}, false, ""),
 							"labels": servicePage([]any{
 								map[string]any{"id": "label-ready", "name": "codex-ready"},

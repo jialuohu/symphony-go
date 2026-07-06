@@ -42,7 +42,7 @@ func TestMCPCreateIssueDefaultsToDryRun(t *testing.T) {
 		t.Fatalf("expected dry_run true by default, got %#v", result)
 	}
 	payload := result["payload"].(map[string]any)
-	if payload["title"] != "Pilot: dry run MCP issue" || payload["project_slug"] != "pilot-slug" || payload["team_key"] != "JH" {
+	if payload["title"] != "Pilot: dry run MCP issue" || payload["project_slug"] != "pilot-slug" || payload["team_key"] != "ABC" {
 		t.Fatalf("bad dry-run payload: %#v", payload)
 	}
 	labels := payload["labels"].([]any)
@@ -74,7 +74,7 @@ func TestMCPWorkflowInitDefaultsToDryRun(t *testing.T) {
 		"target_root":  targetRoot,
 		"output":       output,
 		"project_slug": "pilot-slug",
-		"team_key":     "JH",
+		"team_key":     "ABC",
 		"port":         4012,
 	})
 
@@ -117,7 +117,7 @@ func TestMCPWorkflowInitWritesAfterConfirm(t *testing.T) {
 		"target_root":  targetRoot,
 		"output":       output,
 		"project_slug": "pilot-slug",
-		"team_key":     "JH",
+		"team_key":     "ABC",
 		"port":         4013,
 		"concurrency":  1,
 		"dry_run":      false,

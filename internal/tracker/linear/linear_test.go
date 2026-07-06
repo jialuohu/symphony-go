@@ -255,7 +255,7 @@ func TestCreateIssueResolvesProjectTeamStateLabelsAndCreatesIssue(t *testing.T) 
 					"teams": page([]any{
 						map[string]any{
 							"id":   "team-1",
-							"key":  "JH",
+							"key":  "ABC",
 							"name": "Codex Orchestration",
 							"states": page([]any{
 								map[string]any{"id": "state-todo", "name": "Todo"},
@@ -297,7 +297,7 @@ func TestCreateIssueResolvesProjectTeamStateLabelsAndCreatesIssue(t *testing.T) 
 		Endpoint:       server.URL,
 		APIKey:         "lin_test",
 		ProjectSlug:    "pilot-slug",
-		TeamKey:        "JH",
+		TeamKey:        "ABC",
 		RequiredLabels: []string{"codex-ready", "symphony"},
 		ActiveStates:   []string{"Todo", "In Progress"},
 	})
@@ -325,7 +325,7 @@ func TestCreateIssueRequiresKnownLabel(t *testing.T) {
 				"teams": page([]any{
 					map[string]any{
 						"id":     "team-1",
-						"key":    "JH",
+						"key":    "ABC",
 						"states": page([]any{map[string]any{"id": "state-todo", "name": "Todo"}}, false, ""),
 						"labels": page([]any{}, false, ""),
 					},
@@ -338,7 +338,7 @@ func TestCreateIssueRequiresKnownLabel(t *testing.T) {
 		Endpoint:       server.URL,
 		APIKey:         "lin_test",
 		ProjectSlug:    "pilot-slug",
-		TeamKey:        "JH",
+		TeamKey:        "ABC",
 		RequiredLabels: []string{"codex-ready"},
 		ActiveStates:   []string{"Todo"},
 	})

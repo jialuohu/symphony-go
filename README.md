@@ -225,7 +225,7 @@ symphony workflow init \
   --target-root $HOME/codes/example-project \
   --output $HOME/codes/example-project/WORKFLOW.md \
   --project-slug replace-with-linear-project-slug \
-  --team-key JH \
+  --team-key ABC \
   --port 4001 \
   --concurrency 4 \
   --dry-run
